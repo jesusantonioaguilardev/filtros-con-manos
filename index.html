@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Colapso">
 <title>Filtros con las manos</title>
-<meta name="description" content="Tres filtros de cámara que controlas con las manos: Colapso, Elástico y Neón. Funcionan en el navegador, sin instalar nada.">
+<meta name="description" content="Cuatro filtros de cámara que controlas con las manos: Colapso, Elástico, Neón y Camaleón. Funcionan en el navegador, sin instalar nada.">
 <meta property="og:title" content="Filtros con las manos">
 <meta property="og:description" content="Dobla, estira y convierte en neón tu cámara con gestos. Se abre en el navegador.">
 <meta property="og:image" content="https://jesusantonioaguilardev.github.io/filtros-con-manos/img/portada.jpg">
@@ -35,7 +35,7 @@
   dl > div { display:grid; grid-template-columns:120px 1fr; gap:16px; padding:12px 0; border-bottom:1px solid #342d42 }
   dt { font-weight:600 } dd { color:#d3cddd }
   .row { display:flex; gap:10px; flex-wrap:wrap }
-  .seg { display:flex; gap:8px; margin-bottom:22px }
+  .seg { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px }
   .seg button[aria-pressed=true] { background:var(--ink); border-color:var(--ink); color:#17121f; font-weight:600 }
   #err { color:#ff9c93 !important; margin-top:16px; min-height:1.5em }
   #hud { position:fixed; left:0; right:0; bottom:calc(18px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:12px;
@@ -56,7 +56,7 @@
 
 <main id="start"><div>
   <div class="seg" role="group" aria-label="Efecto">
-    <button id="eG" aria-pressed="true">Colapso</button><button id="eE" aria-pressed="false">Elástico</button><button id="eN" aria-pressed="false">Neón</button>
+    <button id="eG" aria-pressed="true">Colapso</button><button id="eE" aria-pressed="false">Elástico</button><button id="eN" aria-pressed="false">Neón</button><button id="eC" aria-pressed="false">Camaleón</button>
   </div>
   <h1 id="title">Colapso</h1>
   <p>Un filtro de cámara que dobla la imagen con tus manos. El video se procesa en tu equipo y no se envía a ningún lado.</p>
@@ -69,6 +69,11 @@
     <div><dt>Abrir</dt><dd>Junta pulgar e índice y mueve la mano: se abre un cuadro. Si pellizcas con las dos manos, cada una lleva una esquina.</dd></div>
     <div><dt>Fijar</dt><dd>Abre los dedos y el cuadro se queda ahí. Puedes tener hasta seis.</dd></div>
     <div><dt>Mover</dt><dd>Pellizca dentro de un cuadro para moverlo, o una esquina para cambiar su tamaño. Sácalo de la pantalla para borrarlo.</dd></div>
+  </dl>
+  <dl id="helpC" hidden>
+    <div><dt>Tocar</dt><dd>Apunta con el índice a un objeto, toca su superficie y deja el dedo quieto hasta que se cierre el aro.</dd></div>
+    <div><dt>Transformar</dt><dd>Tu piel toma ese color y esa textura. Toca otra cosa para cambiarla.</dd></div>
+    <div><dt>Volver</dt><dd>Mantén el puño cerrado un segundo y recuperas tu piel.</dd></div>
   </dl>
   <dl id="helpG">
     <div><dt style="color:var(--red)">Repulsión</dt><dd>Levanta el índice de la mano izquierda.</dd></div>
@@ -115,6 +120,9 @@ const CFG = {
   tamano: 1.0,          // tamaño de las esferas
   segundosFusion: 1.1,
   particulas: 800,
+  // Efecto Camaleón
+  segundosToque: 0.8,   // cuánto dejar quieto el dedo
+  relieve: 1.0,         // profundidad de la textura
   // Efecto Elástico
   areaGoma: 1.0,        // cuánta piel agarra el pellizco
   rebote: 0.13,         // más bajo = rebota más veces
@@ -407,7 +415,8 @@ function draw(dt) {
   gl.useProgram(dots); gl.bindVertexArray(vaoDots); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   gl.bufferSubData(gl.ARRAY_BUFFER,0,pdata); gl.drawArrays(gl.POINTS,0,NP);
 }
-function upload(src) { gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src); }
+let source = null;
+function upload(src) { source = src; gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src); }
 
 /* ============ Efecto Elástico ============ */
 const N_GRAB = 4;
@@ -503,9 +512,10 @@ function paintHands(landmarks) {
   if (handTex) { gl.bindTexture(gl.TEXTURE_2D,handTex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,handCv); }
 }
 function useMask(m) {
-  if (!m || !maskTex) return;
+  if (!m || !maskTex || (m.kind === 'skin') !== (effect === 'camaleon')) return;
   mask = m; hasMask = true; gl.bindTexture(gl.TEXTURE_2D,maskTex);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,m.w,m.h,0,gl.RED,gl.UNSIGNED_BYTE,m.data);
+  m.kind === 'skin' ? gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,m.w,m.h,0,gl.RG,gl.UNSIGNED_BYTE,m.data)
+    : gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,m.w,m.h,0,gl.RED,gl.UNSIGNED_BYTE,m.data);
 }
 function toCamera(x, y) {        // inverso de toScreen
   let u = x/aspect, v = y;
@@ -741,7 +751,129 @@ cv.addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId); if (t) { const p = pointer(e); t.px = p.x; t.py = p.y; }
 });
 for (const n of ['pointerup','pointercancel']) addEventListener(n, e => touches.delete(e.pointerId));
-$('clr').onclick = clearWins;
+$('clr').onclick = () => effect === 'camaleon' ? restoreSkin(...faceAt) : clearWins();
+
+/* ============ Efecto Camaleón ============ */
+const CFS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex,uMask,uA,uB,uHand; uniform vec2 uRes,uKind,uSide,uFace; uniform float uVA,uMir,uHasMask,uT,uRel;
+uniform vec3 uSkin,uH[2]; uniform vec4 uWave,uPt;   // onda: x, y, radio; aro: x, y, avance, visible
+out vec4 O;
+float h1(vec2 p){ vec3 a=fract(vec3(p.xyx)*.1031); a+=dot(a,a.yzx+33.33); return fract((a.x+a.y)*a.z); }
+float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y); }
+vec2 toCam(vec2 q){ float A=uRes.x/uRes.y; vec2 s=q/vec2(A,1.);
+  if(A>uVA) s.y=(s.y-.5)*uVA/A+.5; else s.x=(s.x-.5)*A/uVA+.5;
+  if(uMir>.5) s.x=1.-s.x; return s; }
+float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+vec2 chroma(vec3 c){ float l=lum(c); return vec2(c.r-l,c.b-l)/(l+.12); }
+float light(vec2 q){ return lum(texture(uTex,toCam(q)).rgb); }
+// La textura va pegada a la cara y a cada mano, para que no resbale al moverte
+vec3 stuck(sampler2D t,vec2 q,float side,vec2 bend){
+  vec2 g=vec2(.0035); vec3 c=vec3(0); float w=0.; vec2 e=vec2(.012,0);
+  vec2 a[3]; float k[3]; a[0]=uFace; k[0]=1.; 
+  for(int i=0;i<2;i++){ a[i+1]=uH[i].xy; k[i+1]=uH[i].z>0.?smoothstep(2.1,1.5,length(q-uH[i].xy)/uH[i].z):0.; }
+  k[0]=1.-max(k[1],k[2]); if(k[1]>k[2]) k[2]=min(k[2],1.-k[1]); else k[1]=min(k[1],1.-k[2]);
+  for(int i=0;i<3;i++){ if(k[i]<.004) continue; vec2 u=(q-a[i])/side+.5+bend;
+    vec3 x=texture(t,u).rgb; float relief=lum(texture(t,u-e).rgb)+lum(texture(t,u-e.yx).rgb)-lum(texture(t,u+e).rgb)-lum(texture(t,u+e.yx).rgb);
+    c+=x*(1.+clamp(relief*1.3*uRel,-.35,.35))*k[i]; w+=k[i]; }
+  return c/max(w,.001);
+}
+void main(){
+  vec2 q=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes.y, cq=toCam(q); vec3 c=texture(uTex,cq).rgb, col=c; float px=1./uRes.y;
+  if(uHasMask>.5 && uKind.x+uKind.y>0.){
+    vec2 mk=texture(uMask,cq).rg; float dil=mk.g; vec2 o=vec2(.014,0);
+    dil=max(dil,max(max(texture(uMask,cq+o).g,texture(uMask,cq-o).g),max(texture(uMask,cq+o.yx).g,texture(uMask,cq-o.yx).g)));
+    float same=smoothstep(.42,.16,length(chroma(c)-chroma(uSkin)));   // afina el borde comparando con tu propio tono
+    float m=smoothstep(.3,.68,max(max(mk.r,mix(mk.g,dil*same,.65)),texture(uHand,cq).g*same));   // la mano detectada completa los dedos
+    if(m>.003){
+      float e=.004; vec2 grad=vec2(light(q+vec2(e,0))-light(q-vec2(e,0)),light(q+vec2(0,e))-light(q-vec2(0,e)));
+      float L=lum(c)/max(lum(uSkin),.08), sh=clamp(pow(L,.85),.22,1.75), sp=smoothstep(1.3,1.9,L)*.22; vec2 bend=-grad*.35;
+      vec3 a=uKind.x>.5?stuck(uA,q,uSide.x,bend)*sh+sp:c, b=uKind.y>.5?stuck(uB,q,uSide.y,bend)*sh+sp:c;
+      float dist=length(q-uWave.xy)+(n2(q*14.)-.5)*.10+(n2(q*41.)-.5)*.035;
+      float w=smoothstep(uWave.z+.012,uWave.z-.012,dist), rim=exp(-abs(dist-uWave.z)*60.);
+      col=mix(c,mix(a,b,w)+rim*.45*(b+.25),m);
+    }
+  }
+  if(uPt.w>0.){                       // aro que se cierra mientras dejas quieto el dedo
+    vec2 d=q-uPt.xy; float l=length(d), an=atan(d.x,-d.y)/6.2832+.5; an=fract(an+.5);
+    float ring=smoothstep(.0035+px,.0035,abs(l-.032));
+    col=mix(col,vec3(0),smoothstep(.0062+px,.0062,abs(l-.032))*.45*uPt.w);
+    col=mix(col,an<uPt.z?vec3(1):vec3(.62),ring*uPt.w);
+  }
+  O=vec4(col,1);
+}`;
+const PATCH = 128;
+let cham, CU = {}, skins, wave = null, skinInfo = null, faceAt = [.5,.4], note = '', noteT = 0, fistT = 0, skinError = false;
+const touch1 = { x:0, y:0, t:0, spent:false, seen:0, show:0 };
+const patchCv = document.createElement('canvas'), pc = patchCv.getContext('2d', { willReadFrequently:true });
+const lowCv = document.createElement('canvas'), lc = lowCv.getContext('2d');
+patchCv.width = patchCv.height = PATCH; lowCv.width = lowCv.height = 3;
+function initCham() {
+  initElastic(); if (cham) return;
+  cham = program(VS,CFS);
+  for (const n of ['uTex','uMask','uA','uB','uHand','uRes','uKind','uSide','uFace','uVA','uMir','uHasMask','uT','uRel','uSkin','uH','uWave','uPt']) CU[n] = gl.getUniformLocation(cham,n);
+  skins = [0,1].map(() => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,255]));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.MIRRORED_REPEAT);
+    gl.generateMipmap(gl.TEXTURE_2D); return { t, on:0, side:.1 }; });
+}
+function resetCham() { wave = null; note = ''; fistT = 0; Object.assign(touch1,{ t:0, spent:false, seen:0, show:0 }); if (skins) for (const k of skins) k.on = 0; }
+const say = t => { note = t; noteT = 2.2; };
+// skins[0] es la piel que ya tienes; skins[1] la que se va extendiendo
+function settle() { if (wave) { skins.reverse(); skins[1].on = 0; wave = null; } }
+function copySurface(x, y, side) {
+  if (!source) return;
+  if (mask && mask.kind === 'skin') {
+    let hit = 0, n = 0;
+    for (let i=0;i<25;i++) { const [u,v] = toCamera(x+(i%5-2)/5*side, y+((i/5|0)-2)/5*side); if (u<0||v<0||u>=1||v>=1) continue;
+      n++; const k = ((v*mask.h|0)*mask.w+(u*mask.w|0))*2; if (Math.max(mask.data[k],mask.data[k+1]) > 128) hit++; }
+    if (!n) return; if (hit > n*.45) { say('Eso ya es piel. Toca otra cosa.'); return; }
+  }
+  const W = source.videoWidth || source.width, H = source.videoHeight || source.height, [u,v] = toCamera(x,y);
+  const px = Math.max(12, side*(aspect > vidAspect ? vidAspect/aspect : 1)*H);
+  pc.drawImage(source, clamp(u*W-px/2,0,W-px), clamp(v*H-px/2,0,H-px), px, px, 0, 0, PATCH, PATCH);
+  // Quita las sombras grandes del objeto y conserva el dibujo de la superficie
+  lc.drawImage(patchCv,0,0,3,3); const im = pc.getImageData(0,0,PATCH,PATCH), d = im.data, low = lc.getImageData(0,0,3,3).data, avg = [0,0,0];
+  for (let i=0;i<36;i++) if (i%4<3) avg[i%4] += low[i]/9;
+  for (let j=0;j<PATCH;j++) for (let i=0;i<PATCH;i++) {
+    const gx = clamp(i/PATCH*3-.5,0,2), gy = clamp(j/PATCH*3-.5,0,2), x0 = Math.min(1,gx|0), y0 = Math.min(1,gy|0), fx = gx-x0, fy = gy-y0;
+    for (let c=0;c<3;c++) { const L = (a,b) => low[(b*3+a)*4+c], s = mix(mix(L(x0,y0),L(x0+1,y0),fx),mix(L(x0,y0+1),L(x0+1,y0+1),fx),fy);
+      d[(j*PATCH+i)*4+c] -= (s-avg[c])*.7; } }
+  settle(); const k = skins[1]; k.on = 1; k.side = side;
+  gl.bindTexture(gl.TEXTURE_2D,k.t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
+  wave = { x, y, r:0 };
+}
+function restoreSkin(x, y) { settle(); if (!skins[0].on) return; skins[1].on = 0; wave = { x, y, r:0 }; }
+function stepCham(dt) {
+  T += dt; noteT -= dt; touch1.show = Math.max(0, touch1.show-dt*5);
+  if (wave && (wave.r += dt*1.15) > 2.4) settle();
+  if (skinInfo && skinInfo.fx >= 0) { const p = toScreen({ x:skinInfo.fx, y:skinInfo.fy }), k = ease(18,dt); faceAt = [mix(faceAt[0],p.x,k), mix(faceAt[1],p.y,k)]; }
+  const list = mode === 'cam' ? hands : [], h = list.find(h => h.point);
+  if (h) {
+    const k = ease(20,dt), fresh = touch1.seen <= 0; touch1.seen = .3; touch1.show = 1;
+    touch1.x = fresh ? h.ax : mix(touch1.x,h.ax,k); touch1.y = fresh ? h.ay : mix(touch1.y,h.ay,k);
+    if (fresh) Object.assign(touch1,{ hx:h.ax, hy:h.ay, t:0 });
+    const moved = Math.hypot(touch1.x-touch1.hx, touch1.y-touch1.hy);
+    if (moved > (touch1.spent ? .08 : .03)) Object.assign(touch1,{ hx:touch1.x, hy:touch1.y, t:0, spent:false });
+    if (!touch1.spent && hasMask) { touch1.t += dt/CFG.segundosToque; if (touch1.t >= 1) { touch1.spent = true; copySurface(touch1.x, touch1.y, clamp(h.size*.7,.07,.16)); } }
+  } else if ((touch1.seen -= dt) <= 0) { touch1.t = 0; touch1.spent = false; }
+  const f = list.find(h => h.fist);
+  fistT = f && !h ? fistT+dt : 0;
+  if (fistT > 1 && fistT-dt <= 1) restoreSkin(f.cx, f.cy);
+}
+function drawCham() {
+  resize(); gl.disable(gl.BLEND); gl.bindVertexArray(vaoEmpty); gl.viewport(0,0,cv.width,cv.height); gl.useProgram(cham);
+  [[4,handTex,CU.uHand],[3,skins[1].t,CU.uB],[2,skins[0].t,CU.uA],[1,maskTex,CU.uMask],[0,tex,CU.uTex]].forEach(([i,t,l]) => { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,t); gl.uniform1i(l,i); });
+  gl.uniform2f(CU.uRes,cv.width,cv.height); gl.uniform1f(CU.uVA,vidAspect); gl.uniform1f(CU.uMir,mirror?1:0); gl.uniform1f(CU.uHasMask,hasMask&&skinInfo?1:0);
+  gl.uniform1f(CU.uT,T%600); gl.uniform1f(CU.uRel,CFG.relieve); gl.uniform2f(CU.uKind,skins[0].on,skins[1].on); gl.uniform2f(CU.uSide,skins[0].side,skins[1].side);
+  gl.uniform2f(CU.uFace,...faceAt); gl.uniform3f(CU.uSkin,...(skinInfo ? skinInfo.rgb : [.7,.5,.4]));
+  const H = [0,1].flatMap(i => { const h = mode==='cam' && hands.find(h => h.side === 'LR'[i]); return h ? [h.cx,h.cy,h.size] : [0,0,0]; });
+  gl.uniform3fv(CU.uH,H); gl.uniform4f(CU.uWave,wave?wave.x:0,wave?wave.y:0,wave?wave.r:-9,0);
+  gl.uniform4f(CU.uPt,touch1.x,touch1.y,touch1.spent?1:touch1.t,touch1.show);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+cv.addEventListener('pointerdown', e => { if (mode && effect === 'camaleon') { const p = pointer(e); copySurface(p.x, p.y, .12); } });
 
 /* ============ Manos (MediaPipe) ============ */
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -749,26 +881,48 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/h
 let landmarker = null, lastVideoT = -1;
 
 const SEG = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
+const SKIN = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
 // Manos siempre; silueta del cuerpo solo cuando el efecto Elástico la pide
-async function makeDetector({ MP, MODEL, SEG, delegate }) {
+async function makeDetector({ MP, MODEL, SEG, SKIN, delegate }) {
   const { FilesetResolver, HandLandmarker, ImageSegmenter } = await import(MP + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(MP + '/wasm');
   const l = await HandLandmarker.createFromOptions(files, { baseOptions:{ modelAssetPath:MODEL, delegate },
     runningMode:'VIDEO', numHands:2, minHandDetectionConfidence:.4, minHandPresenceConfidence:.4, minTrackingConfidence:.4 });
-  let seg = null, segState = 0, small = null;
-  return async (src, w, h, t, wantBody) => {
+  let seg = null, segState = 0, small = null, skin = null, skinState = 0, skinSlow = false, turn = 0;
+  return async (src, w, h, t, want) => {
     const r = l.detectForVideo(src, t), out = { landmarks:r.landmarks, handedness:r.handedness };
-    if (wantBody && !segState) {
+    if (want === 'skin' && !skinState) {
+      skinState = 1;
+      for (const d of ['GPU','CPU']) { if (skin) break; skinSlow = d === 'CPU';
+        try { skin = await ImageSegmenter.createFromOptions(files, { baseOptions:{ modelAssetPath:SKIN, delegate:d },
+          runningMode:'VIDEO', outputCategoryMask:false, outputConfidenceMasks:true }); } catch (e) { out.skinError = String(e); } }
+      if (skin) delete out.skinError;
+    }
+    if (want === 'body' && !segState) {
       segState = 1;
       try { seg = await ImageSegmenter.createFromOptions(files, { baseOptions:{ modelAssetPath:SEG, delegate:'CPU' },
         runningMode:'VIDEO', outputCategoryMask:false, outputConfidenceMasks:true }); }
       catch (e) { out.segError = String(e); }
     }
-    if (wantBody && seg) {
+    const wantSkin = want === 'skin' && skin && !(skinSlow && turn++%4);   // sin tarjeta gráfica, solo una de cada cuatro
+    if ((want === 'body' && seg) || wantSkin) {
       const k = 256/Math.max(w,h), sw = Math.round(w*k), sh = Math.round(h*k);
       if (!small || small.width !== sw || small.height !== sh) {
         small = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sw,sh) : Object.assign(document.createElement('canvas'),{width:sw,height:sh}); }
-      small.getContext('2d').drawImage(src,0,0,sw,sh);
+      const sc = small.getContext('2d'); sc.drawImage(src,0,0,sw,sh);
+      if (wantSkin) {
+        const res = skin.segmentForVideo(small, t), B = res.confidenceMasks[2].getAsFloat32Array(), F = res.confidenceMasks[3].getAsFloat32Array();
+        const mw = res.confidenceMasks[2].width, mh = res.confidenceMasks[2].height, data = new Uint8Array(mw*mh*2), px = sc.getImageData(0,0,sw,sh).data;
+        let R=0, G=0, U=0, n=0, fx=0, fy=0, fn=0;
+        for (let i=0;i<mw*mh;i++) {
+          data[i*2] = F[i]*255; data[i*2+1] = B[i]*255;
+          if (F[i] > .6) { fx += i%mw; fy += i/mw|0; fn++; }
+          if (F[i] > .7 || B[i] > .7) { const x = i%mw*sw/mw|0, y = (i/mw|0)*sh/mh|0, k = (y*sw+x)*4; R += px[k]; G += px[k+1]; U += px[k+2]; n++; }
+        }
+        out.mask = { kind:'skin', w:mw, h:mh, data }; res.close();
+        out.skin = n > 40 ? { rgb:[R/n/255,G/n/255,U/n/255], fx:fn>40 ? fx/fn/mw : -1, fy:fn>40 ? fy/fn/mh : -1 } : null;
+        return out;
+      }
       const res = seg.segmentForVideo(small, t), m = res.confidenceMasks[res.confidenceMasks.length-1];
       out.mask = { w:m.width, h:m.height, data:new Uint8Array(m.getAsUint8Array()) }; res.close();
     }
@@ -778,12 +932,14 @@ async function makeDetector({ MP, MODEL, SEG, delegate }) {
 // Corre en un hilo aparte para que la imagen no se trabe mientras busca las manos
 const WORKER = `let run; const make = ${makeDetector}; onmessage = async ({data:d}) => { try {
   if (d.init) { run = await make({ ...d, delegate:'CPU' }); postMessage({ ready:true }); }
-  else { const r = await run(d.bmp, d.bmp.width, d.bmp.height, d.t, d.wantBody); d.bmp.close(); postMessage(r, r.mask ? [r.mask.data.buffer] : []); }
+  else { const r = await run(d.bmp, d.bmp.width, d.bmp.height, d.t, d.want); d.bmp.close(); postMessage(r, r.mask ? [r.mask.data.buffer] : []); }
 } catch (e) { postMessage({ error:String(e) }); } };`;
 let busy = false, lastDetect = 0;
 function gotResult(d) {
   if (d.segError) console.warn('Sin silueta del cuerpo:', d.segError);
-  if (effect === 'elastico') paintHands(d.landmarks);
+  if (effect === 'elastico' || effect === 'camaleon') paintHands(d.landmarks);
+  if (d.skinError) { console.warn('Sin detector de piel:', d.skinError); skinError = true; }
+  if (d.skin) skinInfo = d.skin;
   if (effect !== 'colapso') useMask(d.mask);
   hands = readHands(d);
 }
@@ -798,20 +954,20 @@ function loadHands() {
       if (d.error) { console.error(d.error); if (!landmarker) { w.terminate(); fail(new Error(d.error)); } return; }
       gotResult(d);
     };
-    w.postMessage({ init:true, MP, MODEL, SEG });
+    w.postMessage({ init:true, MP, MODEL, SEG, SKIN });
   });
 }
-const loadHandsMain = async () => ({ direct: await makeDetector({ MP, MODEL, SEG, delegate:'GPU' }) });
+const loadHandsMain = async () => ({ direct: await makeDetector({ MP, MODEL, SEG, SKIN, delegate:'GPU' }) });
 async function detect(now) {
-  const wantBody = effect !== 'colapso';
+  const want = effect === 'colapso' ? '' : effect === 'camaleon' ? 'skin' : 'body';
   if (landmarker.direct) {
     if (now-lastDetect < 60) return; lastDetect = now; busy = true;
-    try { gotResult(await landmarker.direct(video, video.videoWidth, video.videoHeight, now, wantBody)); } catch (e) { console.error(e); }
+    try { gotResult(await landmarker.direct(video, video.videoWidth, video.videoHeight, now, want)); } catch (e) { console.error(e); }
     busy = false; return;
   }
   busy = true;
   try { const bmp = await createImageBitmap(video, vidAspect > 1 ? { resizeWidth:640, resizeHeight:Math.round(640/vidAspect) } : { resizeWidth:Math.round(640*vidAspect), resizeHeight:640 });
-    landmarker.postMessage({ bmp, t:now, wantBody }, [bmp]); } catch { busy = false; }
+    landmarker.postMessage({ bmp, t:now, want }, [bmp]); } catch { busy = false; }
 }
 
 function toScreen(p) {           // de la imagen de cámara a la pantalla
@@ -832,7 +988,9 @@ function readHands(res) {
     // Comprobado con esta versión del modelo: con la imagen original (sin espejo) la etiqueta es la mano real
     let side = (res.handedness[i][0].categoryName === 'Left') ? 'L' : 'R';
     if (swapped) side = side==='L' ? 'R' : 'L';
-    return { side, x, y, size, px:(P[4].x+P[8].x)/2, py:(P[4].y+P[8].y)/2, pinch:D(4,8)/size, up: ext[0] && P[8].y < P[5].y, fist: !ext.some(Boolean) };
+    // Camaleón: punto que toca el índice y centro de la palma
+    const fx = P[8].x-P[6].x, fy = P[8].y-P[6].y, fl = Math.hypot(fx,fy)||1, aim = size*.45;
+    return { side, x, y, size, point:ext[0] && !ext[2] && !ext[3], ax:P[8].x+fx/fl*aim, ay:P[8].y+fy/fl*aim, cx:(P[0].x+P[9].x)/2, cy:(P[0].y+P[9].y)/2, px:(P[4].x+P[8].x)/2, py:(P[4].y+P[8].y)/2, pinch:D(4,8)/size, up: ext[0] && P[8].y < P[5].y, fist: !ext.some(Boolean) };
   });
   // Si el modelo confunde las dos, decide la posición en pantalla
   if (out.length === 2 && out[0].side === out[1].side) {
@@ -843,15 +1001,16 @@ function readHands(res) {
 
 /* ============ Demo sin cámara ============ */
 const demo = { L:{side:'L',x:.5,y:.5,size:.2,up:false,fist:false}, R:{side:'R',x:1.2,y:.5,size:.2,up:false,fist:false}, drag:null, join:false };
-// Figura inventada para la demo. Con solid=true dibuja solo su silueta
+// Figura inventada para la demo. Con solid=true dibuja solo su silueta; con 'skin', solo la piel
 function demoPerson(g, solid) {
-  const f = c => { g.fillStyle = solid ? '#fff' : c; }, shape = (c,fn) => { f(c); g.beginPath(); fn(); g.fill(); };
+  const f = c => { g.fillStyle = solid === 'skin' ? (c === '#cf8d6b' || c === '#b9785a' ? '#fff' : '#000') : solid ? '#fff' : c; }, shape = (c,fn) => { f(c); g.beginPath(); fn(); g.fill(); };
   shape('#2f6b66', () => { g.moveTo(380,720); g.bezierCurveTo(390,520,450,470,560,445); g.lineTo(720,445); g.bezierCurveTo(830,470,890,520,900,720); });
   shape('#b9785a', () => g.roundRect(592,370,96,110,40));
   shape('#cf8d6b', () => g.ellipse(640,275,98,124,0,0,7));
   shape('#3a2530', () => { g.moveTo(530,300); g.bezierCurveTo(505,120,600,105,660,118); g.bezierCurveTo(770,120,775,220,750,305); g.bezierCurveTo(735,235,700,205,640,212); g.bezierCurveTo(585,205,548,235,530,300); });
-  if (solid) return;
+  if (solid === true) return;
   shape('#e7b64a', () => { g.moveTo(560,445); g.quadraticCurveTo(640,520,720,445); g.lineTo(748,460); g.quadraticCurveTo(640,570,532,460); });
+  if (solid) return;
   for (const x of [602,678]) { shape('#fff', () => g.ellipse(x,280,17,12,0,0,7)); shape('#2b1c22', () => g.arc(x,281,8,0,7));
     shape('#3a2530', () => g.roundRect(x-20,252,40,8,4)); }
   shape('#a9654a', () => g.ellipse(640,315,11,8,0,0,7));
@@ -867,13 +1026,29 @@ function demoScene() {
     g.strokeStyle='#ffffff30'; g.lineWidth=2;
     for (let x=0;x<=1280;x+=64) { g.beginPath(); g.moveTo(x,0); g.lineTo(x,720); g.stroke(); }
     for (let y=8;y<=720;y+=64) { g.beginPath(); g.moveTo(0,y); g.lineTo(1280,y); g.stroke(); }
-    [['#d9a441',90,90,170,220],['#c96f4a',300,180,110,140],['#dcd3bf',900,80,130,170],['#54788f',1060,190,150,200],['#6fa287',110,430,130,170]].forEach(([c,...q]) => { g.fillStyle=c; g.fillRect(...q); });
+    [['#d9a441',90,90,170,220],['#c96f4a',300,180,110,140],['#dcd3bf',900,80,130,170],['#54788f',1060,190,150,200],['#6fa287',110,430,130,170]].forEach(([c,x,y,w,h],k) => {
+      g.fillStyle=c; g.fillRect(x,y,w,h); g.save(); g.beginPath(); g.rect(x,y,w,h); g.clip();
+      const ink = (l,a) => { g.fillStyle = `hsla(${l},${a})`; };
+      for (let i=0;i<w;i+=22) for (let j=0;j<h;j+=22) {      // cada objeto tiene su propia superficie
+        const odd = (i/22+j/22)%2, X = x+i+11, Y = y+j+11;
+        g.beginPath();
+        if (k===0) { ink('12,70%,38%',odd?.9:0); g.arc(X,Y,7,0,7); }
+        if (k===1) { ink('10,55%,28%',.7); g.rect(x+i*2+(j/22%2)*22-22,y+j,41,2.5); g.rect(x+i*2+(j/22%2)*22,y+j,2.5,22); }
+        if (k===2) { ink('30,35%,45%',.75); g.ellipse(X,Y,9,3,odd?.8:-.8,0,7); }
+        if (k===3) { ink('195,75%,78%',.75); g.rect(x+i,y,7,h*(j?0:1)); }
+        if (k===4) { ink(odd?'140,45%,24%':'85,55%,58%',.9); g.ellipse(X,Y,12,5,odd?.7:2.2,0,7); }
+        g.fill();
+      }
+      g.restore();
+    });
     demoPerson(g, false);
   });
 }
 function demoMask() {
-  const c = demoCanvas(256, 144, g => { g.fillStyle='#000'; g.fillRect(0,0,1280,720); demoPerson(g, true); });
-  const px = c.getContext('2d').getImageData(0,0,256,144).data; return { w:256, h:144, data:Uint8Array.from({length:256*144}, (_,i) => px[i*4]) };
+  const c = demoCanvas(256, 144, g => { g.fillStyle='#000'; g.fillRect(0,0,1280,720); demoPerson(g, effect === 'camaleon' ? 'skin' : true); });
+  const px = c.getContext('2d').getImageData(0,0,256,144).data; if (effect !== 'camaleon') return { w:256, h:144, data:Uint8Array.from({length:256*144}, (_,i) => px[i*4]) };
+  skinInfo = { rgb:[.81,.55,.42], fx:.5, fy:.39 };
+  return { kind:'skin', w:256, h:144, data:Uint8Array.from({length:256*144*2}, (_,i) => i%2 ? 0 : px[(i>>1)*4]) };
 }
 const demoFuse = () => { demo.L.up = demo.R.up = true; demo.join = true; };
 const demoOff = () => { demo.L.up = demo.R.up = demo.join = false; if (state==='purple') { state='idle'; cool=1; shock(pur,-1.3); } };
@@ -889,7 +1064,7 @@ function demoStep(dt) {
 }
 function pointer(e) { return { x:e.clientX/innerHeight, y:e.clientY/innerHeight }; }
 cv.addEventListener('pointerdown', e => {
-  if (mode!=='demo' || effect==='neon') return; const p = pointer(e); cv.setPointerCapture(e.pointerId);
+  if (mode!=='demo' || effect==='neon' || effect==='camaleon') return; const p = pointer(e); cv.setPointerCapture(e.pointerId);
   if (effect === 'elastico') { Object.assign(demoPinch,{ px:p.x, py:p.y, pinch:0 }); return; }
   const d = h => h.up ? Math.hypot(h.x-p.x,h.y-p.y) : 9;
   demo.drag = state==='purple' ? 'both' : Math.min(d(demo.L),d(demo.R))>5 ? null : d(demo.L)<d(demo.R) ? 'L':'R'; demo.last = p;
@@ -904,7 +1079,15 @@ for (const n of ['pointerup','pointercancel']) addEventListener(n, () => { demo.
 /* ============ Interfaz ============ */
 function hint() {
   let t;
-  if (effect==='neon') {
+  if (effect==='camaleon') {
+    if (noteT > 0) t = note;
+    else if (mode==='demo') t = skins[0].on || skins[1].on ? 'Toca otro color o quita la textura.' : 'Toca un color de la imagen.';
+    else if (skinError) t = 'No se pudo cargar el detector de piel. Recarga la página.';
+    else if (!hasMask) t = 'Preparando el detector de piel…';
+    else if (skins[0].on || skins[1].on) t = 'Toca otra cosa, o cierra el puño para volver.';
+    else t = hands.length ? 'Toca algo con el índice y no lo muevas.' : 'Muestra una mano a la cámara.';
+  }
+  else if (effect==='neon') {
     if (wins.some(w => w.a || w.b || w.move)) t = mode==='demo' ? 'Suelta para dejarlo fijo.' : 'Abre los dedos para dejarlo fijo.';
     else if (mode==='demo') t = wins.length ? 'Arrastra un cuadro para moverlo.' : 'Arrastra para abrir un cuadro.';
     else if (wins.length) t = 'Pellizca un cuadro para moverlo.';
@@ -935,24 +1118,25 @@ function frame(now) {
   if (mode==='demo') demoStep(dt);
   slow = mix(slow, dt, .04);
   if (slow > .042 && quality > .55 && !recorder) { quality = Math.max(.55, quality-.15); slow = .016; }
-  if (effect==='elastico') { stepElastic(dt); drawElastic(fresh || mode==='demo'); } else if (effect==='neon') { stepNeon(dt); drawNeon(); } else { step(dt); draw(dt); }
+  if (effect==='elastico') { stepElastic(dt); drawElastic(fresh || mode==='demo'); } else if (effect==='neon') { stepNeon(dt); drawNeon(); } else if (effect==='camaleon') { stepCham(dt); drawCham(); } else { step(dt); draw(dt); }
   if (!$('hud').hidden) hint();
   requestAnimationFrame(frame);
 }
-const EFFECTS = { colapso:['Colapso','eG','helpG'], elastico:['Elástico','eE','helpE'], neon:['Neón','eN','helpN'] };
+const EFFECTS = { colapso:['Colapso','eG','helpG'], elastico:['Elástico','eE','helpE'], neon:['Neón','eN','helpN'], camaleon:['Camaleón','eC','helpC'] };
 const nextEffect = () => { const k = Object.keys(EFFECTS); return k[(k.indexOf(effect)+1)%k.length]; };
 function setEffect(e) {
   effect = e; $('title').textContent = EFFECTS[e][0];
   for (const [k,[,btn,help]] of Object.entries(EFFECTS)) { $(btn).ariaPressed = String(k===e); $(help).hidden = k!==e; }
   showButtons();
-  if (e === 'elastico') initElastic(); if (e === 'neon') initNeon();
-  resetElastic(); resetNeon(); if (mode==='demo') useMask(demoMask());
+  if (e === 'elastico') initElastic(); if (e === 'neon') initNeon(); if (e === 'camaleon') initCham();
+  resetElastic(); resetNeon(); resetCham(); if (mode==='demo') useMask(demoMask());
   state = 'idle'; merge = 0; for (const o of [red,blue,pur]) { o.on = false; o.held = 0; o.I = 0; }
   hands = []; demo.L.up = demo.R.up = demo.join = false;
 }
 function showButtons() {
   const g = effect === 'colapso'; $('fx').textContent = 'Usar ' + EFFECTS[nextEffect()][0];
-  $('demoBtns').hidden = mode !== 'demo' || !g; $('swap').hidden = mode === 'demo' || !g; $('clr').hidden = effect !== 'neon';
+  $('demoBtns').hidden = mode !== 'demo' || !g; $('swap').hidden = mode === 'demo' || !g; $('clr').hidden = effect !== 'neon' && effect !== 'camaleon';
+  $('clr').textContent = effect === 'camaleon' ? 'Quitar textura' : touch ? 'Borrar' : 'Borrar cuadros';
 }
 for (const [k,[,btn]] of Object.entries(EFFECTS)) $(btn).onclick = () => setEffect(k);
 $('fx').onclick = () => setEffect(nextEffect());
@@ -961,7 +1145,7 @@ function begin(m) {
   showButtons();
   $('flip').hidden = m==='demo' || !touch; $('full').hidden = !document.documentElement.requestFullscreen;
   if (m==='cam') awake();
-  if (touch) for (const [id,t] of [['swap','Manos'],['flip','Cámara'],['full','Completa'],['clr','Borrar']]) { $(id).ariaLabel = $(id).textContent; $(id).textContent = t; }
+  if (touch) for (const [id,t] of [['swap','Manos'],['flip','Cámara'],['full','Completa']]) { $(id).ariaLabel = $(id).textContent; $(id).textContent = t; }
   last = performance.now(); requestAnimationFrame(frame);
 }
 async function openCam() {

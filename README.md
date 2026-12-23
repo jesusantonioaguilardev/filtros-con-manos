@@ -1,10 +1,10 @@
 # Filtros con las manos
 
-Tres filtros de cámara que controlas con gestos. Se abren en el navegador, sin instalar nada.
+Cuatro filtros de cámara que controlas con gestos. Se abren en el navegador, sin instalar nada.
 
 **[Probar ahora](https://jesusantonioaguilardev.github.io/filtros-con-manos/)** (en computadora o teléfono)
 
-![Los tres filtros](img/portada.jpg)
+![Vista previa de los filtros](img/portada.jpg)
 
 ## Efectos
 
@@ -35,6 +35,12 @@ Cada pellizco abre un cuadro que sigue tus manos. Dentro, la imagen se vuelve ne
 
 ![Cuadros neón](img/neon.jpg)
 
+### Camaleón
+
+Toca un objeto con el índice y deja el dedo quieto hasta que se cierre el aro. Tu piel toma su color y su textura. Para recuperarla, mantén el puño cerrado un segundo. También puedes tocar el objeto en la pantalla.
+
+![Piel con otra textura](img/camaleon.jpg)
+
 ## Privacidad
 
 El video se procesa en tu dispositivo y no se envía a ningún servidor. Al abrir la página se descargan la biblioteca y los modelos de detección, así que necesitas internet.
@@ -47,7 +53,7 @@ Puedes cambiar la fuerza, el tamaño y el rebote en `CFG`, al inicio del código
 
 ## Cómo funciona
 
-- [MediaPipe](https://github.com/google-ai-edge/mediapipe) detecta las manos y la silueta del cuerpo en un hilo aparte.
+- [MediaPipe](https://github.com/google-ai-edge/mediapipe) detecta las manos, la silueta del cuerpo y la piel en un hilo aparte.
 - WebGL2 deforma y colorea la imagen en la tarjeta gráfica.
 - Todo está en un solo archivo HTML, sin proceso de compilación.
 
