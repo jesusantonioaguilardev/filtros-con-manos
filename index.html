@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0a11">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Colapso">
+<title>Filtros con las manos</title>
+<meta name="description" content="Tres filtros de cámara que controlas con las manos: Colapso, Elástico y Neón. Funcionan en el navegador, sin instalar nada.">
+<meta property="og:title" content="Filtros con las manos">
+<meta property="og:description" content="Dobla, estira y convierte en neón tu cámara con gestos. Se abre en el navegador.">
+<meta property="og:image" content="https://jesusantonioaguilardev.github.io/filtros-con-manos/img/portada.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { --red:#ff4a3d; --blue:#46a6ff; --vio:#b06bff; --ink:#f1eef6; --dim:#a7a0b5; --bg:#0c0a11; }
+  * { box-sizing:border-box; margin:0 }
+  html,body { height:100%; background:var(--bg); color:var(--ink); overflow:hidden; overscroll-behavior:none;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+    font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif }
+  canvas#gl { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none }
+  video { position:fixed; width:2px; height:2px; opacity:0; pointer-events:none }
+  button { font:inherit; color:var(--ink); background:#1d1926e0; border:1px solid #463d58; border-radius:8px;
+    padding:9px 16px; cursor:pointer }
+  button:hover { background:#2c2539 }
+  button:focus-visible { outline:2px solid var(--vio); outline-offset:2px }
+  button.main { background:var(--vio); border-color:var(--vio); color:#160a26; font-weight:600 }
+  button.main:hover { background:#c48fff }
+  #start { position:fixed; inset:0; display:grid; place-items:center; padding:24px; overflow:auto; background:#0c0a11d9 }
+  #start > div { max-width:560px; width:100% }
+  h1 { font-size:clamp(34px,7vw,52px); line-height:1.05; font-weight:650; letter-spacing:-.02em; margin-bottom:12px }
+  #start p { color:var(--dim); max-width:52ch }
+  dl { margin:26px 0; border-top:1px solid #342d42 }
+  dl > div { display:grid; grid-template-columns:120px 1fr; gap:16px; padding:12px 0; border-bottom:1px solid #342d42 }
+  dt { font-weight:600 } dd { color:#d3cddd }
+  .row { display:flex; gap:10px; flex-wrap:wrap }
+  .seg { display:flex; gap:8px; margin-bottom:22px }
+  .seg button[aria-pressed=true] { background:var(--ink); border-color:var(--ink); color:#17121f; font-weight:600 }
+  #err { color:#ff9c93 !important; margin-top:16px; min-height:1.5em }
+  #hud { position:fixed; left:0; right:0; bottom:calc(18px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:12px;
+    padding:0 16px; pointer-events:none }
+  #hud button { pointer-events:auto; font-size:14px; padding:7px 13px }
+  #hint { background:#0c0a11c7; border-radius:8px; padding:6px 14px; font-size:15px; text-align:center }
+  #rec.on { background:#b3261e; border-color:#b3261e }
+  .row.c { justify-content:center }
+  [hidden] { display:none !important }
+  @media (pointer:coarse) { #hud button, #start button { min-height:44px } #hud .row { gap:6px } #hud button { padding:7px 10px } #hint { font-size:14px } }
+  @media (max-width:480px) { #start { place-items:start center; padding-top:calc(32px + env(safe-area-inset-top)) }
+    dl { margin:18px 0 } dl > div { padding:9px 0 } dl > div { grid-template-columns:1fr; gap:2px } }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<video id="cam" playsinline muted></video>
+
+<main id="start"><div>
+  <div class="seg" role="group" aria-label="Efecto">
+    <button id="eG" aria-pressed="true">Colapso</button><button id="eE" aria-pressed="false">Elástico</button><button id="eN" aria-pressed="false">Neón</button>
+  </div>
+  <h1 id="title">Colapso</h1>
+  <p>Un filtro de cámara que dobla la imagen con tus manos. El video se procesa en tu equipo y no se envía a ningún lado.</p>
+  <dl id="helpE" hidden>
+    <div><dt>Agarrar</dt><dd>Pon la mano frente a tu cuerpo y junta el pulgar con el índice, como un pellizco.</dd></div>
+    <div><dt>Estirar</dt><dd>Mueve la mano sin abrir los dedos. Puedes jalar con las dos manos a la vez.</dd></div>
+    <div><dt>Soltar</dt><dd>Abre los dedos y tu cuerpo regresa a su lugar rebotando.</dd></div>
+  </dl>
+  <dl id="helpN" hidden>
+    <div><dt>Abrir</dt><dd>Junta pulgar e índice y mueve la mano: se abre un cuadro. Si pellizcas con las dos manos, cada una lleva una esquina.</dd></div>
+    <div><dt>Fijar</dt><dd>Abre los dedos y el cuadro se queda ahí. Puedes tener hasta seis.</dd></div>
+    <div><dt>Mover</dt><dd>Pellizca dentro de un cuadro para moverlo, o una esquina para cambiar su tamaño. Sácalo de la pantalla para borrarlo.</dd></div>
+  </dl>
+  <dl id="helpG">
+    <div><dt style="color:var(--red)">Repulsión</dt><dd>Levanta el índice de la mano izquierda.</dd></div>
+    <div><dt style="color:var(--blue)">Atracción</dt><dd>Levanta la mano derecha, abierta o solo con el índice.</dd></div>
+    <div><dt style="color:var(--vio)">Colapso</dt><dd>Junta las dos esferas un segundo. Muévelo con una o dos manos, sepáralas para agrandarlo y cierra el puño para apagarlo.</dd></div>
+  </dl>
+  <div class="row">
+    <button class="main" id="bCam">Activar cámara</button>
+    <button id="bDemo">Probar sin cámara</button>
+  </div>
+  <p id="err" role="alert"></p>
+</div></main>
+
+<div id="hud" hidden>
+  <div id="hint" role="status"></div>
+  <div class="row c" id="demoBtns" hidden>
+    <button id="d1">Repulsión (1)</button><button id="d2">Atracción (2)</button><button id="d3">Fusionar (3)</button><button id="d4">Apagar (4)</button>
+  </div>
+  <div class="row c">
+    <button id="rec">Grabar</button>
+    <button id="fx">Usar Elástico</button>
+    <button id="clr" hidden>Borrar cuadros</button>
+    <button id="swap">Intercambiar manos</button>
+    <button id="flip">Cambiar cámara</button>
+    <button id="full">Pantalla completa</button>
+    <button id="hide">Ocultar</button>
+  </div>
+  <div class="row c" id="saveRow" hidden><button class="main" id="save">Guardar video</button><button id="drop">Descartar</button></div>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const cv = $('gl'), video = $('cam');
+const gl = cv.getContext('webgl2', { antialias:false, alpha:false });
+const clamp = (x,a,b) => Math.min(b, Math.max(a,x));
+const mix = (a,b,t) => a + (b-a)*t;
+const ease = (rate,dt) => 1 - Math.exp(-rate*dt);
+
+/* ============ Ajustes fáciles de tocar ============ */
+const CFG = {
+  fuerzaRoja: 1.0,      // empuje de la imagen
+  fuerzaAzul: 1.0,      // succión de la imagen
+  fuerzaMorada: 1.0,    // distorsión de la realidad
+  tamano: 1.0,          // tamaño de las esferas
+  segundosFusion: 1.1,
+  particulas: 800,
+  // Efecto Elástico
+  areaGoma: 1.0,        // cuánta piel agarra el pellizco
+  rebote: 0.13,         // más bajo = rebota más veces
+  velocidadGoma: 2.6,   // rebotes por segundo al soltar
+};
+
+/* ============ Shaders ============ */
+const VS = `#version 300 es
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0,1); }`;
+
+const FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uRes; uniform float uT,uVA,uFlash,uMir; uniform vec3 uK;
+uniform vec4 uRed,uBlue,uPur;      // x, y, radio, intensidad (y hacia abajo, alto = 1)
+uniform vec4 uShock[3];            // x, y, edad, fuerza con signo
+out vec4 O;
+
+float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+float n3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*n3(p); p=p*2.03+7.1; a*=.5; } return s; }
+mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }
+
+vec3 cam(vec2 q){
+  float A=uRes.x/uRes.y; vec2 s=q/vec2(A,1.);
+  if(A>uVA) s.y=(s.y-.5)*uVA/A+.5; else s.x=(s.x-.5)*A/uVA+.5;
+  if(uMir>.5) s.x=1.-s.x;
+  return texture(uTex,s).rgb;       // los bordes se repiten en espejo
+}
+
+// De qué punto de la imagen real viene cada pixel
+vec2 warp(vec2 q){
+  vec2 s=q;
+  if(uRed.w>.001){                  // empuja hacia afuera
+    vec2 d=q-uRed.xy; float l=length(d)+1e-4,R=uRed.z*4.2,f=exp(-l*l/(R*R));
+    s-=d*.74*f*uRed.w*uK.x;
+    s-=d/l*sin(l/uRed.z*3.2-uT*10.)*.011*exp(-l/R)*smoothstep(0.,uRed.z,l)*uRed.w*uK.x;
+  }
+  if(uBlue.w>.001){                 // jala hacia adentro, en espiral
+    vec2 d=q-uBlue.xy; float l=length(d)+1e-4,R=uBlue.z*4.2,f=exp(-l*l/(R*R));
+    vec2 e=rot(1.3*f*uBlue.w*uK.y)*d;
+    s+=e*(1.+1.5*f*uBlue.w*uK.y)-d;
+    s+=d/l*sin(l/uBlue.z*3.2+uT*8.)*.009*exp(-l/R)*smoothstep(0.,uBlue.z,l)*uBlue.w*uK.y;
+  }
+  if(uPur.w>.001){                  // lente gravitacional + espacio inestable
+    float I=uPur.w*uK.z; vec2 d=q-uPur.xy; float l=length(d)+1e-4,r=uPur.z;
+    float rE=r*2.1*I;
+    vec2 e=rot(2.2*I*exp(-l/(r*2.6)))*d;
+    s+=e*(1.-rE*rE/(l*l+r*r*.12))-d;
+    vec2 w=vec2(n3(vec3(q*3.2,uT*.7)),n3(vec3(q*3.2+19.,uT*.7)))-.5;
+    s+=w*.12*I;
+    s+=d/l*sin(l*26.+uT*6.)*.007*I;
+  }
+  for(int i=0;i<3;i++){
+    vec4 k=uShock[i]; if(k.z>1.||k.w==0.) continue;
+    vec2 d=q-k.xy; float l=length(d)+1e-4,x=(l-k.z*2.)/.13;
+    s-=d/l*exp(-x*x)*k.w*.16*(1.-k.z);
+  }
+  return s;
+}
+
+void main(){
+  float A=uRes.x/uRes.y; vec2 q=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes.y;
+  vec2 s=warp(q), v=s-q;
+  float ca=.05+.10*uPur.w;
+  float m=min(length(v),.25); vec2 vd=length(v)>1e-5?normalize(v)*m:vec2(0);
+  vec3 c=vec3(cam(s-vd*ca).r,cam(s).g,cam(s+vd*ca).b);
+
+  // --- Repulsión
+  if(uRed.w>.001){
+    vec2 d=q-uRed.xy; float l=length(d),x=l/uRed.z,I=uRed.w; vec2 u=d/(l+1e-4);
+    c*=1.+vec3(1.1,.05,-.1)*exp(-x*.55)*I;
+    float rays=pow(n3(vec3(u*7.,x*.8-uT*4.5)),3.);
+    c+=vec3(1.,.25,.07)*rays*2.2*exp(-x*.75)*smoothstep(.7,1.3,x)*I;
+    float z=sqrt(max(0.,1.-x*x)), n=fbm(vec3(d/uRed.z*2.2,z*2.-uT*1.6));
+    float body=smoothstep(1.06,.9,x);
+    vec3 b=mix(vec3(.6,.03,.02),vec3(1.,.3,.06),smoothstep(.25,.7,n))+vec3(1.,.78,.3)*pow(z,3.5)*(.65+.5*n);
+    b+=vec3(1.,.3,.15)*pow(1.-z,2.5)*.9;
+    c=mix(c,b,body*I);
+    c+=vec3(1.,.12,.06)*.5*exp(-max(x-1.,0.)*2.4)*(1.-body*.8)*I;
+    float ring=fract(x*.28-uT*1.1); c+=vec3(1.,.22,.12)*smoothstep(.1,0.,abs(ring-.5))*.22*exp(-x*.42)*step(1.,x)*I;
+  }
+  // --- Atracción
+  if(uBlue.w>.001){
+    vec2 d=q-uBlue.xy; float l=length(d),x=l/uBlue.z,I=uBlue.w;
+    c*=mix(vec3(1),vec3(.45,.75,1.25),exp(-x*.5)*I);
+    vec2 sp=rot(uT*2.2+2.6*log(x+.15))*(d/(l+1e-4));
+    float arms=pow(n3(vec3(sp*3.2,x*.9+uT*2.6)),3.);
+    c+=vec3(.05,.6,.95)*arms*2.3*exp(-x*.6)*smoothstep(.7,1.3,x)*I;
+    float z=sqrt(max(0.,1.-x*x)), n=fbm(vec3(rot(uT*1.8+3.*(1.-x))*d/uBlue.z*2.6,z*1.6+uT*.5));
+    float body=smoothstep(1.06,.9,x);
+    vec3 b=mix(vec3(.0,.06,.2),vec3(.02,.55,.95),smoothstep(.3,.7,n));
+    b+=vec3(.3,1.,.9)*pow(1.-z,2.)*1.1+vec3(.8,.95,1.)*exp(-x*x*22.)*1.2;
+    c=mix(c,b,body*I);
+    c+=vec3(.05,.35,1.)*.5*exp(-max(x-1.,0.)*2.4)*(1.-body*.8)*I;
+  }
+  // --- Colapso
+  if(uPur.w>.001){
+    vec2 d=q-uPur.xy; float l=length(d),r=uPur.z,x=l/r,I=min(uPur.w,1.);
+    float g=dot(c,vec3(.3,.55,.15));
+    c=mix(c,mix(vec3(g),c,.45)*vec3(.88,.68,1.15),I*.7);
+    c*=mix(1.,.72+.25*exp(-x*.22),I);
+    float cloud=fbm(vec3(rot(uT*.9+2.4*log(x+.2))*d/r*1.1,uT*.35));
+    c+=vec3(.42,.08,.95)*pow(cloud,2.)*2.6*exp(-x*.42)*I;
+    // arcos de energía
+    vec2 u=d/(l+1e-4);
+    float arc=abs(n3(vec3(u*2.4+uT*.15,x*.7-uT*1.3))-.5);
+    c+=vec3(.85,.55,1.)*smoothstep(.018,0.,arc)*exp(-x*.9)*smoothstep(1.2,2.,x)*1.1*I;
+    // halo que rodea el horizonte
+    c+=vec3(.75,.35,1.)*exp(-pow((x-1.32)/.2,2.))*.95*I;
+    c*=1.-smoothstep(1.1,.96,x)*I;              // horizonte negro
+    c+=vec3(1.,.88,1.)*exp(-pow((x-1.09)/.045,2.))*1.3*I;
+    // disco inclinado: la mitad cercana pasa por delante
+    vec2 t=rot(.32+.06*sin(uT*.6))*d/r; float front=smoothstep(-.12,.12,t.y);
+    vec2 e=vec2(t.x,t.y/.24); float el=length(e);
+    float band=smoothstep(1.3,1.75,el)*smoothstep(3.7,2.1,el);
+    float tex=fbm(vec3(rot(-uT*3.2/sqrt(el+.3)+el*1.5)*e*1.5,uT*.3));
+    float dop=1.+.55*t.x/(el+.01);
+    vec3 dc=mix(vec3(.75,.12,.6),vec3(1.,.8,.38),smoothstep(3.,1.4,el)*tex*1.7);
+    float vis=mix(smoothstep(.95,1.15,x),1.,front);
+    c+=dc*band*(.25+1.7*tex*tex*1.8)*dop*vis*I;
+  }
+  c+=vec3(.86,.72,1.)*uFlash;
+  vec2 vg=q/vec2(A,1.)-.5; c*=1.-dot(vg,vg)*(.25+.45*uPur.w);
+  c=mix(c,1.-exp(-c*1.25),smoothstep(.7,1.4,max(c.r,max(c.g,c.b))));
+  O=vec4(c,1);
+}`;
+
+const PVS = `#version 300 es
+in vec2 aP; in vec4 aC; in float aS; out vec4 vC;
+void main(){ gl_Position=vec4(aP,0,1); gl_PointSize=aS; vC=aC; }`;
+const PFS = `#version 300 es
+precision mediump float; in vec4 vC; out vec4 O;
+void main(){ float d=length(gl_PointCoord-.5)*2.; O=vec4(vC.rgb*vC.a*pow(max(0.,1.-d),1.6),1); }`;
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [t,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]) {
+    const s = gl.createShader(t); gl.shaderSource(s,src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p,s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+let main, dots, U = {}, tex, vaoEmpty, vaoDots, buf;
+const NP = CFG.particulas, pdata = new Float32Array(NP*7);
+if (gl) {
+  main = program(VS,FS); dots = program(PVS,PFS);
+  for (const n of ['uTex','uRes','uT','uVA','uFlash','uMir','uK','uRed','uBlue','uPur','uShock']) U[n] = gl.getUniformLocation(main,n);
+  tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.MIRRORED_REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.MIRRORED_REPEAT);
+  vaoEmpty = gl.createVertexArray(); vaoDots = gl.createVertexArray(); buf = gl.createBuffer();
+  gl.bindVertexArray(vaoDots); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,pdata.byteLength,gl.DYNAMIC_DRAW);
+  [['aP',2,0],['aC',4,8],['aS',1,24]].forEach(([n,k,o]) => {
+    const a = gl.getAttribLocation(dots,n); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,k,gl.FLOAT,false,28,o); });
+} else { $('err').textContent = 'Tu navegador no tiene WebGL2. Prueba con Chrome o Edge actualizados.'; $('bCam').disabled = $('bDemo').disabled = true; }
+
+/* ============ Estado ============ */
+const touch = matchMedia('(pointer:coarse)').matches;
+let mirror = true, facing = 'user', mode = null, aspect = 16/9, T = 0;
+const orb = () => ({ x:.5, y:.5, r:.08, I:0, lost:9, held:0, hand:null });
+const red = orb(), blue = orb(), pur = { ...orb(), fist:0 };
+let state = 'idle', merge = 0, cool = 0, flash = 0;
+const shocks = [0,1,2].map(() => ({ x:0,y:0,age:2,s:0 })); let shockI = 0;
+const shock = (o,s) => { Object.assign(shocks[shockI], { x:o.x, y:o.y, age:0, s }); shockI = (shockI+1)%3; };
+let hands = [];      // { side:'L'|'R', x, y, size, up, fist }
+let swapped = localStorage.getItem('swap') === '1';
+
+function follow(o, h, dt, onAppear) {
+  const grace = state === 'merging' ? .8 : .22;
+  if (h && h.up) { o.held += dt; o.lost = 0; o.hand = h; } else { o.lost += dt; if (o.lost > .1) o.held = 0; }
+  const wasOn = o.on;
+  o.on = o.on ? o.lost < grace : o.held > .1;
+  if (o.on && !wasOn) { o.x = o.hand.x; o.y = o.hand.y; onAppear(); }
+  if (o.on) { const k = ease(20,dt); o.x = mix(o.x,o.hand.x,k); o.y = mix(o.y,o.hand.y,k);
+    o.r = mix(o.r, clamp(o.hand.size*.42,.045,.12)*CFG.tamano, ease(6,dt)); }
+}
+
+function step(dt) {
+  T += dt; cool -= dt; flash *= Math.exp(-dt*4.5);
+  for (const s of shocks) s.age += dt*1.15;
+  const L = hands.find(h => h.side==='L'), R = hands.find(h => h.side==='R');
+
+  if (state !== 'purple') {
+    follow(red, L, dt, () => shock(red,.8));
+    follow(blue, R, dt, () => shock(blue,-.6));
+  }
+  const both = red.on && blue.on, dist = Math.hypot(red.x-blue.x, red.y-blue.y);
+  const near = ((red.r+blue.r)*2.5 + .11)*clamp(aspect/1.2,.62,1);
+  if (state === 'idle' && both && dist < near && cool <= 0 && Math.min(red.I,blue.I) > .6) state = 'merging';
+  if (state === 'merging') {
+    merge += both && dist < near*1.5 ? dt/CFG.segundosFusion : -dt*2;
+    if (merge <= 0) { merge = 0; state = 'idle'; }
+    if (merge >= 1) {
+      state = 'purple'; merge = 0; red.on = blue.on = false; red.held = blue.held = 0;
+      pur.x = (red.x+blue.x)/2; pur.y = (red.y+blue.y)/2; pur.r = .03; pur.lost = pur.fist = 0;
+      flash = .75; shock(pur,1.7); setTimeout(() => shock(pur,-.9), 260);
+    }
+  }
+  if (state === 'purple') {
+    const live = hands.filter(h => !h.fist);
+    pur.lost = hands.length ? 0 : pur.lost + dt;
+    pur.fist = hands.length && !live.length ? pur.fist + dt : 0;
+    if (live.length) {
+      const a = live[0], b = live[1] || a, k = ease(8,dt);
+      pur.x = mix(pur.x,(a.x+b.x)/2,k); pur.y = mix(pur.y,(a.y+b.y)/2,k);
+      const spread = live[1] ? Math.hypot(a.x-b.x,a.y-b.y)*.24 : 0;
+      pur.r = mix(pur.r, clamp(spread,Math.min(.085,aspect*.16),Math.min(.2,aspect*.27))*CFG.tamano, ease(4,dt));
+    }
+    if (pur.fist > .45 || pur.lost > 1.5) { state = 'idle'; cool = 1; shock(pur,-1.3); }
+  }
+  const p = state === 'purple';
+  red.I  = mix(red.I,  !p && red.on ? 1 : 0, ease(p?14:7,dt));
+  blue.I = mix(blue.I, !p && blue.on ? 1 : 0, ease(p?14:7,dt));
+  pur.I  = mix(pur.I, p ? 1 : 0, ease(p?5:4,dt));
+  if (!p) pur.r *= Math.exp(-dt*1.8);
+}
+
+// Posición dibujada: durante la fusión las esferas orbitan y caen una hacia la otra
+function shown() {
+  const a = { ...red }, b = { ...blue };
+  if (state === 'merging') {
+    const mx=(a.x+b.x)/2, my=(a.y+b.y)/2, m = merge*merge*(3-2*merge), an = m*9, k = 1-m*.96;
+    const dx=(a.x-mx)*k, dy=(a.y-my)*k, c=Math.cos(an), s=Math.sin(an);
+    a.x=mx+dx*c-dy*s; a.y=my+dx*s+dy*c; b.x=mx-dx*c+dy*s; b.y=my-dx*s-dy*c;
+    a.r*=1-m*.35; b.r*=1-m*.35;
+  }
+  return [a,b];
+}
+
+/* ============ Partículas ============ */
+const parts = Array.from({length:NP}, () => ({ life:0 }));
+function particles(dt, a, b) {
+  let budget = Math.ceil(NP*dt*1.3);
+  const src = []; if (a.I>.3) src.push(0); if (b.I>.3) src.push(1); if (pur.I>.3) src.push(2,2);
+  parts.forEach((p,i) => {
+    if (p.life <= 0 && budget > 0 && src.length) {
+      budget--; const k = src[Math.random()*src.length|0], o = [a,b,pur][k], an = Math.random()*6.283;
+      const d = k===0 ? o.r : o.r*(3+Math.random()*(k===2?6:3.5));
+      p.k=k; p.x=o.x+Math.cos(an)*d; p.y=o.y+Math.sin(an)*d; p.max=p.life=.5+Math.random()*.9;
+      const v = k===0 ? .5+Math.random()*.7 : 0, sw = k===0 ? 0 : (k===2?.45:.25);
+      p.vx=Math.cos(an)*v-Math.sin(an)*sw; p.vy=Math.sin(an)*v+Math.cos(an)*sw; p.s=1.5+Math.random()*3.5;
+    }
+    let al = 0;
+    if (p.life > 0) {
+      p.life -= dt;
+      for (const [o,f] of [[a,.10],[b,-.16],[pur,-.4]]) {
+        if (o.I < .1) continue;
+        const dx=p.x-o.x, dy=p.y-o.y, d=Math.hypot(dx,dy)+.02, g=f*o.I/(d*d+.01)*dt;
+        p.vx+=dx/d*g; p.vy+=dy/d*g;
+        if (f<0 && d < o.r*.8+.02) p.life = 0;
+      }
+      const dr = Math.exp(-dt*1.4); p.vx*=dr; p.vy*=dr; p.x+=p.vx*dt; p.y+=p.vy*dt;
+      al = clamp(p.life/p.max*1.6,0,1)*clamp((p.max-p.life)*8,0,1);
+    }
+    const c = [[1,.42,.14],[.2,.8,1],[.8,.5,.95]][p.k||0];
+    pdata.set([p.x/aspect*2-1, 1-p.y*2, c[0],c[1],c[2], al, (p.s||1)*cv.height/420], i*7);
+  });
+}
+
+/* ============ Dibujo ============ */
+let vidAspect = 16/9, quality = 1, slow = 0;
+function resize() {
+  const dpr = Math.min(devicePixelRatio||1,1.5), k = Math.min(1, Math.sqrt((touch?7e5:1.44e6)/(innerWidth*innerHeight*dpr*dpr)))*quality;
+  const w = Math.max(2,Math.round(innerWidth*dpr*k)), h = Math.max(2,Math.round(innerHeight*dpr*k));
+  if (!recorder && (cv.width!==w || cv.height!==h)) { cv.width=w; cv.height=h; }
+  aspect = cv.width/cv.height;
+}
+function draw(dt) {
+  resize();
+  const [a,b] = shown(); particles(dt,a,b);
+  const shake = pur.I*.0025 + flash*.018 + (state==='merging'?merge*.006:0);
+  const sx=(Math.random()-.5)*shake, sy=(Math.random()-.5)*shake;
+  const v = o => [o.x+sx,o.y+sy,Math.max(o.r,.004),o.I];
+  gl.viewport(0,0,cv.width,cv.height); gl.disable(gl.BLEND);
+  gl.useProgram(main); gl.bindVertexArray(vaoEmpty); gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.uniform1i(U.uTex,0); gl.uniform2f(U.uRes,cv.width,cv.height); gl.uniform1f(U.uT,T%600); gl.uniform1f(U.uVA,vidAspect);
+  gl.uniform1f(U.uFlash,flash); gl.uniform1f(U.uMir,mirror?1:0); gl.uniform3f(U.uK,CFG.fuerzaRoja,CFG.fuerzaAzul,CFG.fuerzaMorada);
+  gl.uniform4fv(U.uRed,v(a)); gl.uniform4fv(U.uBlue,v(b)); gl.uniform4fv(U.uPur,v(pur));
+  gl.uniform4fv(U.uShock, shocks.flatMap(s => [s.x,s.y,s.age,s.s]));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  gl.useProgram(dots); gl.bindVertexArray(vaoDots); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,pdata); gl.drawArrays(gl.POINTS,0,NP);
+}
+function upload(src) { gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src); }
+
+/* ============ Efecto Elástico ============ */
+const N_GRAB = 4;
+const EFS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex,uMask,uHand,uPlate; uniform vec2 uRes; uniform float uVA,uMir,uHasMask;
+uniform vec4 uG[${N_GRAB}]; uniform float uR[${N_GRAB}];     // origen x,y + estirón x,y; radio
+out vec4 O;
+vec2 toCam(vec2 q){ float A=uRes.x/uRes.y; vec2 s=q/vec2(A,1.);
+  if(A>uVA) s.y=(s.y-.5)*uVA/A+.5; else s.x=(s.x-.5)*A/uVA+.5;
+  if(uMir>.5) s.x=1.-s.x; return s; }
+float body(vec2 c){ return uHasMask>.5 ? smoothstep(.3,.7,texture(uMask,c).r) : 1.; }
+float hand(vec2 c){ vec2 h=texture(uHand,c).rg; return max(smoothstep(.35,.75,h.r)*body(c)*uHasMask,smoothstep(.3,.7,h.g)); }
+void main(){
+  vec2 q=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes.y, s=q;
+  // El estirón se deshace en muchos pasos cortos: así la piel se alarga sin romperse
+  for(int g=0;g<${N_GRAB};g++){
+    vec4 k=uG[g]; float L=length(k.zw); if(uR[g]<=0.||L<.0015) continue;
+    for(int i=23;i>=0;i--){
+      float f=float(i)/24.; vec2 d=s-(k.xy+k.zw*(f+1./24.)); float R=uR[g]*(1.-.32*f*min(L*2.5,1.));
+      float x=dot(d,d)/(R*R); if(x<1.){ x=1.-x; s-=k.zw/24.*x*x; }
+    }
+  }
+  vec2 cq=toCam(q), cs=toCam(s); vec3 here=texture(uTex,cq).rgb;
+  float mv=smoothstep(.0008,.006,length(s-q));
+  if(mv<=0.){ O=vec4(here,1); return; }
+  vec3 there=texture(uTex,cs).rgb; float hs=hand(cs);
+  vec4 pl=texture(uPlate,cq);
+  vec3 back=mix(here,mix(there,pl.rgb,pl.a),body(cq)*uHasMask);   // fondo real donde el cuerpo se quitó
+  float m=body(cs);
+  vec3 c=mix(back,there,m);
+  c=mix(c,mix(here,pl.rgb,pl.a*body(cq)*(1.-hand(cq))),hs); // no duplicar la mano que jala
+  c=mix(here,c,mv);
+  O=vec4(mix(c,here,hand(cq)),1);                                 // la mano va encima de la piel
+}`;
+// Memoria del fondo: guarda lo que se ve cuando tu cuerpo no lo tapa
+const PLFS = `#version 300 es
+precision highp float; uniform sampler2D uTex,uMask,uHand,uPlate; uniform vec2 uRes; out vec4 O;
+void main(){ vec2 u=gl_FragCoord.xy/uRes; float m=0.;
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) m=max(m,texture(uMask,u+vec2(x,y)*.012).r);
+  float free=(1.-smoothstep(.04,.2,m))*(1.-smoothstep(.05,.3,texture(uHand,u).r)); vec4 p=texture(uPlate,u);
+  O=vec4(mix(p.rgb,texture(uTex,u).rgb,free*(p.a<.5?1.:.3)),max(p.a,step(.6,free))); }`;
+
+let effect = 'colapso', elast, plate, EU = {}, PU = {}, maskTex, handTex, plates, plateI = 0, hasMask = false, mask = null;
+const handCv = document.createElement('canvas'), hc = handCv.getContext('2d', { willReadFrequently:true });
+const grabs = Array.from({length:N_GRAB}, () => ({ on:false, held:false, ox:0, oy:0, dx:0, dy:0, vx:0, vy:0, r:0, lost:0 }));
+const PW = 480, PH = 480;
+function initElastic() {
+  if (elast) return;
+  elast = program(VS,EFS); plate = program(VS,PLFS);
+  for (const n of ['uTex','uMask','uHand','uPlate','uRes','uVA','uMir','uHasMask','uG','uR']) EU[n] = gl.getUniformLocation(elast,n);
+  for (const n of ['uTex','uMask','uHand','uPlate','uRes']) PU[n] = gl.getUniformLocation(plate,n);
+  const mk = wrap => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+    for (const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,wrap); return t; };
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  maskTex = mk(gl.MIRRORED_REPEAT); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array(1));
+  handTex = mk(gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+  plates = [0,1].map(() => { const t = mk(gl.MIRRORED_REPEAT), f = gl.createFramebuffer();
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,PW,PH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0); return { t, f }; });
+  resetElastic();
+}
+function resetElastic() {
+  hasMask = false; mask = null; for (const g of grabs) g.on = g.held = false;
+  if (!plates) return;
+  gl.clearColor(0,0,0,0); for (const p of plates) { gl.bindFramebuffer(gl.FRAMEBUFFER,p.f); gl.clear(gl.COLOR_BUFFER_BIT); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+function bindAll(u) {
+  [[0,tex,u.uTex],[1,maskTex,u.uMask],[2,handTex,u.uHand],[3,plates[plateI].t,u.uPlate]].forEach(([i,t,l]) => {
+    gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,t); gl.uniform1i(l,i); });
+  gl.activeTexture(gl.TEXTURE0);
+}
+// Silueta de las manos, en coordenadas de la cámara
+function paintHands(landmarks) {
+  const w = vidAspect > 1 ? 256 : Math.round(256*vidAspect), h = Math.round(w/vidAspect);
+  if (handCv.width !== w || handCv.height !== h) { handCv.width = w; handCv.height = h; }
+  hc.globalCompositeOperation = 'source-over'; hc.fillStyle = '#000'; hc.fillRect(0,0,w,h);
+  hc.lineCap = hc.lineJoin = 'round'; hc.globalCompositeOperation = 'lighter';
+  for (const lm of landmarks) {
+    const P = lm.map(p => [p.x*w, p.y*h]), size = Math.hypot(P[0][0]-P[9][0], P[0][1]-P[9][1]);
+    const ax = P[0][0]-P[9][0], ay = P[0][1]-P[9][1];
+    for (const [color,k] of [['#f00',1],['#0f0',.55]]) {
+      hc.strokeStyle = hc.fillStyle = color;
+      const line = (pts,lw) => { hc.lineWidth = Math.max(1,lw*size*k); hc.beginPath(); pts.forEach((p,i) => i ? hc.lineTo(...p) : hc.moveTo(...p)); hc.stroke(); };
+      for (const f of [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]]) line(f.map(i => P[i]), .3);
+      line([0,1,5,9,13,17,0].map(i => P[i]), .3);
+      hc.beginPath(); [0,1,5,9,13,17].forEach((i,j) => j ? hc.lineTo(...P[i]) : hc.moveTo(...P[i])); hc.fill();
+      if (k === 1) line([P[0], [P[0][0]+ax*1.7, P[0][1]+ay*1.7]], .8);
+    }
+  }
+  if (handTex) { gl.bindTexture(gl.TEXTURE_2D,handTex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,handCv); }
+}
+function useMask(m) {
+  if (!m || !maskTex) return;
+  mask = m; hasMask = true; gl.bindTexture(gl.TEXTURE_2D,maskTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,m.w,m.h,0,gl.RED,gl.UNSIGNED_BYTE,m.data);
+}
+function toCamera(x, y) {        // inverso de toScreen
+  let u = x/aspect, v = y;
+  if (aspect > vidAspect) v = (v-.5)*vidAspect/aspect+.5; else u = (u-.5)*aspect/vidAspect+.5;
+  return [mirror ? 1-u : u, v];
+}
+// ¿Hay cuerpo alrededor del pellizco, sin contar la propia mano?
+function onBody(x, y, rad) {
+  if (!hasMask || mode === 'demo') return true;
+  const px = hc.getImageData(0,0,handCv.width,handCv.height).data; let hit = 0, n = 0;
+  for (let i=0;i<64;i++) {
+    const a = i*2.4, d = rad*Math.sqrt((i+1)/64), [u,v] = toCamera(x+Math.cos(a)*d, y+Math.sin(a)*d);
+    if (u<0||v<0||u>=1||v>=1) continue; n++;
+    if (px[((v*handCv.height|0)*handCv.width+(u*handCv.width|0))*4] > 90) continue;
+    if (mask.data[(v*mask.h|0)*mask.w+(u*mask.w|0)] > 128) hit++;
+  }
+  return hit > n*.12;
+}
+let missed = 0;
+function stepElastic(dt) {
+  T += dt; missed -= dt;
+  const free = new Set(hands);
+  for (const g of grabs) {
+    if (!g.on) continue;
+    if (g.held) {
+      const tx = g.ox+g.dx, ty = g.oy+g.dy; let best = null, bd = .4;
+      for (const h of free) { const d = Math.hypot(h.px-tx,h.py-ty); if (d < bd) { bd = d; best = h; } }
+      if (best) {
+        free.delete(best); g.lost = 0;
+        if (best.pinch > .5) g.held = false;
+        else { const k = ease(22,dt), nx = mix(g.dx,best.px-g.ox,k), ny = mix(g.dy,best.py-g.oy,k);
+          g.vx = mix(g.vx,(nx-g.dx)/dt,.3); g.vy = mix(g.vy,(ny-g.dy)/dt,.3); g.dx = nx; g.dy = ny; }
+      } else if ((g.lost += dt) > .35) g.held = false;
+      if (!g.held) { g.vx = clamp(g.vx,-3,3); g.vy = clamp(g.vy,-3,3); }
+    } else {                      // resorte: regresa pasándose un poco de largo
+      const w = 6.283*CFG.velocidadGoma, n = Math.ceil(dt/.004), h = dt/n;
+      for (let i=0;i<n;i++) { g.vx += (-w*w*g.dx-2*CFG.rebote*w*g.vx)*h; g.vy += (-w*w*g.dy-2*CFG.rebote*w*g.vy)*h; g.dx += g.vx*h; g.dy += g.vy*h; }
+      if (Math.hypot(g.dx,g.dy) < .002 && Math.hypot(g.vx,g.vy) < .03) g.on = false;
+    }
+  }
+  for (const h of free) {
+    if (h.pinch > .3) continue;
+    const g = grabs.find(g => !g.on); if (!g) break;
+    const rad = clamp(h.size*1.05,.1,.26);
+    if (!onBody(h.px,h.py,rad*.9)) { missed = .6; continue; }
+    Object.assign(g, { on:true, held:true, ox:h.px, oy:h.py, dx:0, dy:0, vx:0, vy:0, r:rad*CFG.areaGoma, lost:0 });
+  }
+}
+function drawElastic(fresh) {
+  resize(); gl.disable(gl.BLEND); gl.bindVertexArray(vaoEmpty);
+  if (fresh && hasMask) {
+    const to = plates[1-plateI]; gl.useProgram(plate); bindAll(PU); gl.uniform2f(PU.uRes,PW,PH);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,to.f); gl.viewport(0,0,PW,PH); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); plateI = 1-plateI;
+  }
+  gl.viewport(0,0,cv.width,cv.height); gl.useProgram(elast); bindAll(EU);
+  gl.uniform2f(EU.uRes,cv.width,cv.height); gl.uniform1f(EU.uVA,vidAspect); gl.uniform1f(EU.uMir,mirror?1:0);
+  gl.uniform1f(EU.uHasMask,hasMask?1:0);
+  gl.uniform4fv(EU.uG,grabs.flatMap(g => [g.ox,g.oy,g.dx,g.dy])); gl.uniform1fv(EU.uR,grabs.map(g => g.on ? g.r : 0));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+
+/* ============ Efecto Neón ============ */
+const N_WIN = 6;
+const NFS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex,uMask; uniform vec2 uRes; uniform float uVA,uMir,uHasMask,uT; uniform int uN;
+uniform vec4 uF[${N_WIN}], uP[${N_WIN}];      // esquinas; (apertura, paleta, interferencia, semilla)
+uniform vec4 uC[4];                           // cursores: x, y, cierre del pellizco, visible
+out vec4 O;
+float h1(vec2 p){ vec3 a=fract(vec3(p.xyx)*.1031); a+=dot(a,a.yzx+33.33); return fract((a.x+a.y)*a.z); }
+vec2 toCam(vec2 q){ float A=uRes.x/uRes.y; vec2 s=q/vec2(A,1.);
+  if(A>uVA) s.y=(s.y-.5)*uVA/A+.5; else s.x=(s.x-.5)*A/uVA+.5;
+  if(uMir>.5) s.x=1.-s.x; return s; }
+vec3 cam(vec2 q){ return texture(uTex,toCam(q)).rgb; }
+float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+void pal(float k,out vec3 a,out vec3 b,out vec3 d){
+  if(k<.5){ a=vec3(1.,.12,.62); b=vec3(.1,.95,1.); d=vec3(.05,.02,.17); }
+  else if(k<1.5){ a=vec3(.78,1.,.1); b=vec3(.62,.2,1.); d=vec3(.06,.03,.13); }
+  else if(k<2.5){ a=vec3(1.,.42,.06); b=vec3(.05,.85,.72); d=vec3(.01,.07,.11); }
+  else { a=vec3(1.,.14,.22); b=vec3(.35,.62,1.); d=vec3(.03,.03,.12); }
+}
+// Ciudad inventada: tres filas de edificios con ventanas y lluvia
+vec3 city(vec2 q,vec3 a,vec3 b,vec3 d){
+  vec3 c=mix(d*.8,mix(a,b,.25)*.55,smoothstep(.0,.75,q.y));
+  float sun=length((q-vec2(uRes.x/uRes.y*.62,.2))*vec2(1.,1.)); c+=a*.55*smoothstep(.13,.125,sun)*step(.35,fract(q.y*22.+uT*.2));
+  for(int i=0;i<3;i++){
+    float f=float(i),k=mix(27.,11.,f/2.),x=q.x*k+f*3.7+uT*.02*(f+1.),id=floor(x),fx=fract(x);
+    float top=.06+.15*f+.34*h1(vec2(id,f*7.));
+    if(q.y>top && fx>.04){
+      vec3 w=d*(.9-.25*f); vec2 cell=vec2(floor(fx*5.),floor(q.y*(95.-22.*f))); vec2 in_=vec2(fract(fx*5.),fract(q.y*(95.-22.*f)));
+      float n=h1(cell+id*13.+f*91.), on=step(.60,n)*step(.94,1.-.05*step(.985,h1(vec2(n*99.,floor(uT*6.)))));
+      float px=step(.22,in_.x)*step(in_.x,.8)*step(.25,in_.y)*step(in_.y,.75);
+      w+=mix(a,b,step(.8,n))*on*px*(.35+.3*f);
+      w+=mix(b,a,h1(vec2(id,4.)))*smoothstep(.012,.0,q.y-top)*.9;
+      if(h1(vec2(id,f+2.))>.72) w+=a*step(abs(fx-.5),.07)*step(top+.05,q.y)*step(q.y,top+.24)*(.55+.45*step(.3,fract(q.y*30.)));
+      c=mix(w,mix(a,b,.4)*.3,(2.-f)*.18);
+    }
+  }
+  vec2 rn=vec2(q.x*90.+q.y*7.,q.y*2.6-uT*3.2); float rr=h1(floor(rn));
+  c+=b*.22*step(.93,rr)*smoothstep(.0,.5,fract(rn.y))*step(.7,fract(rn.x));
+  return c;
+}
+vec3 cyber(vec2 q,vec4 F,vec4 P){
+  vec3 a,b,d; pal(P.y,a,b,d); vec2 u=(q-F.xy)/max(F.zw-F.xy,1e-3); float g=P.z+(1.-P.x);
+  float row=floor(q.y*44.),tk=floor(uT*10.)+P.w*17.,n=h1(vec2(row,tk));
+  vec2 s=q; s.x+=step(.965-.35*min(g,1.),n)*(h1(vec2(tk,row))-.5)*(.05+.12*g);
+  float ca=.0035+.014*min(g,1.);
+  vec3 c=vec3(cam(s+vec2(ca,0)).r,cam(s).g,cam(s-vec2(ca,0)).b);
+  float e=.0022; float gx=lum(cam(s+vec2(e,0)))-lum(cam(s-vec2(e,0))),gy=lum(cam(s+vec2(0,e)))-lum(cam(s-vec2(0,e)));
+  float edge=smoothstep(.06,.32,length(vec2(gx,gy)));
+  float l=smoothstep(.03,.92,lum(c)); l=mix(l,floor(l*7.+.5)/7.,.45);
+  vec3 duo=mix(d,mix(a,b,.12)*.72,smoothstep(.08,.5,l)); duo=mix(duo,mix(b,vec3(1),.45),smoothstep(.48,.98,l));
+  vec3 col=mix(c*mix(vec3(1),b,.25),duo,.68);
+  if(uHasMask>.5){
+    float m=smoothstep(.25,.75,texture(uMask,toCam(s)).r);
+    col=mix(col*.22+city(q,a,b,d),col,m);
+    edge*=mix(.25,1.,m);
+    float o=texture(uMask,toCam(s+vec2(.012,0))).r-texture(uMask,toCam(s-vec2(.012,0))).r;   // luz de contorno por lado
+    col+=(a*max(-o,0.)+b*max(o,0.))*m*1.1;
+  }
+  col+=mix(a,b,clamp(u.x,0.,1.))*edge*.8;
+  col*=.84+.16*step(2.,mod(gl_FragCoord.y,4.));
+  col+=b*.16*smoothstep(.03,0.,abs(u.y-fract(uT*.22+P.w)));
+  col+=(h1(gl_FragCoord.xy+fract(uT)*91.)-.5)*.07;
+  return col;
+}
+void main(){
+  vec2 q=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes.y; int top=-1; vec3 glow=vec3(0); float px=1./uRes.y;
+  for(int i=0;i<uN;i++){
+    vec4 F=uF[i],P=uP[i]; vec3 a,b,d; pal(P.y,a,b,d);
+    vec2 c=(F.xy+F.zw)*.5,h=(F.zw-F.xy)*.5; h.y*=smoothstep(0.,.8,P.x); h=max(h,vec2(.002)); vec2 p=q-c,ap=abs(p);
+    float cut=min(.035,min(h.x,h.y)*.5);
+    float D=max(max(ap.x-h.x,ap.y-h.y),(abs(p.x-p.y)-(h.x+h.y-cut))*.7071);
+    if(D<0.){ top=i; glow=vec3(0); }
+    vec3 k=mix(a,b,clamp((p.x/h.x+p.y/h.y)*.25+.5,0.,1.));
+    float w=max(.0016,1.3*px), corner=step(h.x-min(.05,h.x*.4),ap.x)*step(h.y-min(.05,h.y*.4),ap.y);
+    glow+=k*smoothstep(w+px,w,abs(D))*P.x*1.1;
+    glow+=mix(k,vec3(1),.5)*smoothstep(.0045+px,.0045,abs(D+.0045))*corner*P.x;
+    glow+=k*exp(-abs(D)*46.)*.42*P.x;
+    float tick=step(ap.x,h.x*.5)*step(.5,fract(p.x*70.))*step(abs(p.y-h.y+.012),.003)*step(.09,h.y); glow+=b*tick*.8*P.x;
+  }
+  vec3 col=top<0?cam(q):cyber(q,uF[top],uP[top]);
+  col+=glow;
+  for(int i=0;i<4;i++){ vec4 k=uC[i]; if(k.w<=0.) continue;    // guía en los dedos: se cierra con el pellizco
+    float l=length(q-k.xy),R=mix(.03,.010,k.z);
+    col+=mix(vec3(.55),vec3(.95,1.,1.),k.z)*smoothstep(.0022+px,.0022,abs(l-R))*k.w+vec3(.6,.95,1.)*exp(-l*70.)*.8*step(.99,k.z)*k.w; }
+  O=vec4(col,1);
+}`;
+let neon, NU = {}, wins = [], winCount = 0;
+const touches = new Map();           // dedos o mouse sobre la pantalla: también cuentan como pellizco
+const cursors = [0,1,2,3].map(() => ({ on:false, down:false, x:0, y:0, pinch:1, lost:0, touch:false }));
+function initNeon() {
+  initElastic(); if (neon) return;
+  neon = program(VS,NFS);
+  for (const n of ['uTex','uMask','uRes','uVA','uMir','uHasMask','uT','uN','uF','uP','uC']) NU[n] = gl.getUniformLocation(neon,n);
+}
+function clearWins() { for (const w of wins) { w.dying = true; w.a = w.b = w.move = null; } }
+function resetNeon() { wins = []; touches.clear(); for (const c of cursors) c.on = c.down = false; }
+const heldWin = c => wins.find(w => w.a === c || w.b === c || w.move === c);
+function tidy(w) { const { x0,y0,x1,y1 } = w; w.x0 = Math.min(x0,x1); w.x1 = Math.max(x0,x1); w.y0 = Math.min(y0,y1); w.y1 = Math.max(y0,y1); }
+function pinchDown(c) {
+  const alive = wins.filter(w => !w.dying);
+  // La otra mano ya lleva un cuadro: esta toma la esquina contraria
+  const other = alive.find(w => (w.a && !w.b) || (w.b && !w.a) || w.move);
+  if (other) { if (other.move) { other.b = other.move; other.move = null; other.a = c; } else if (other.a) other.b = c; else other.a = c; return; }
+  for (const w of alive.reverse()) {
+    if (c.x < w.x0-.03 || c.x > w.x1+.03 || c.y < w.y0-.03 || c.y > w.y1+.03) continue;
+    wins.push(wins.splice(wins.indexOf(w),1)[0]);
+    const nx = Math.abs(c.x-w.x0) < Math.abs(c.x-w.x1), ny = Math.abs(c.y-w.y0) < Math.abs(c.y-w.y1);
+    if (Math.hypot(c.x-(nx?w.x0:w.x1), c.y-(ny?w.y0:w.y1)) < .055) {      // esquina: cambia el tamaño
+      const fx = nx?w.x1:w.x0, fy = ny?w.y1:w.y0, mx = nx?w.x0:w.x1, my = ny?w.y0:w.y1;
+      Object.assign(w,{ x0:fx, y0:fy, x1:mx, y1:my, b:c });
+    } else { w.move = c; w.gx = c.x-w.x0; w.gy = c.y-w.y0; }
+    return;
+  }
+  if (wins.length >= N_WIN) wins.shift();
+  wins.push({ x0:c.x, y0:c.y, x1:c.x, y1:c.y, a:null, b:c, move:null, open:0, fast:0, pal:winCount++%4, seed:Math.random(), dying:false });
+}
+function pinchUp(c) {
+  const w = heldWin(c); if (!w) return;
+  if (w.a === c) w.a = null; if (w.b === c) w.b = null; if (w.move === c) w.move = null;
+  if (w.a || w.b) return;
+  tidy(w); const cx = (w.x0+w.x1)/2, cy = (w.y0+w.y1)/2;
+  if (w.x1-w.x0 < .06 || w.y1-w.y0 < .06 || cx < 0 || cx > aspect || cy < 0 || cy > 1) w.dying = true;
+}
+function stepNeon(dt) {
+  T += dt; const free = new Set([...(mode==='cam' ? hands : []), ...touches.values()]);
+  for (const c of cursors) {
+    if (!c.on) continue;
+    let best = null, bd = c.touch ? 9 : .4;
+    for (const h of free) { if (!!h.touch !== c.touch || (c.touch && h !== c.src)) continue; const d = Math.hypot(h.px-c.x,h.py-c.y); if (d < bd) { bd = d; best = h; } }
+    if (!best) { c.lost += dt; if (c.touch || c.lost > .4) { if (c.down) pinchUp(c); c.on = c.down = false; } continue; }
+    free.delete(best); c.lost = 0; c.pinch = best.pinch;
+    const k = c.touch ? 1 : ease(c.down ? 16 : 24,dt); c.x = mix(c.x,best.px,k); c.y = mix(c.y,best.py,k);
+    if (!c.down && c.pinch < .3) { c.down = true; pinchDown(c); }
+    else if (c.down && c.pinch > .5) { c.down = false; pinchUp(c); }
+  }
+  for (const h of free) { const c = cursors.find(c => !c.on); if (!c) break;
+    Object.assign(c,{ on:true, down:false, x:h.px, y:h.py, pinch:1, lost:0, touch:!!h.touch, src:h }); }
+  for (const w of wins) {
+    const ox = w.x0+w.x1, oy = w.y0+w.y1, k = ease(20,dt);
+    if (w.a) { w.x0 = mix(w.x0,w.a.x,k); w.y0 = mix(w.y0,w.a.y,k); }
+    if (w.b) { w.x1 = mix(w.x1,w.b.x,k); w.y1 = mix(w.y1,w.b.y,k); }
+    if (w.move) { const W = w.x1-w.x0, H = w.y1-w.y0; w.x0 = mix(w.x0,w.move.x-w.gx,k); w.y0 = mix(w.y0,w.move.y-w.gy,k); w.x1 = w.x0+W; w.y1 = w.y0+H; }
+    const v = Math.hypot(w.x0+w.x1-ox, w.y0+w.y1-oy)/dt;      // moverlo rápido mete interferencia
+    w.fast = mix(w.fast, clamp(v*.35,0,1), ease(9,dt));
+    w.open = w.dying ? w.open-dt*5 : Math.min(1,w.open+dt*4);
+  }
+  wins = wins.filter(w => w.open > 0 || !w.dying);
+}
+function drawNeon() {
+  resize(); gl.disable(gl.BLEND); gl.bindVertexArray(vaoEmpty); gl.viewport(0,0,cv.width,cv.height); gl.useProgram(neon);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,maskTex); gl.uniform1i(NU.uMask,1);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.uniform1i(NU.uTex,0);
+  gl.uniform2f(NU.uRes,cv.width,cv.height); gl.uniform1f(NU.uVA,vidAspect); gl.uniform1f(NU.uMir,mirror?1:0);
+  gl.uniform1f(NU.uHasMask,hasMask?1:0); gl.uniform1f(NU.uT,T%600); gl.uniform1i(NU.uN,wins.length);
+  const F = new Float32Array(N_WIN*4), P = new Float32Array(N_WIN*4);
+  wins.forEach((w,i) => { F.set([Math.min(w.x0,w.x1),Math.min(w.y0,w.y1),Math.max(w.x0,w.x1),Math.max(w.y0,w.y1)],i*4); P.set([Math.max(0,w.open),w.pal,w.fast,w.seed],i*4); });
+  gl.uniform4fv(NU.uF,F); gl.uniform4fv(NU.uP,P);
+  gl.uniform4fv(NU.uC,cursors.flatMap(c => [c.x,c.y,c.down?1:clamp((1-c.pinch)/.7,0,.9),c.on?1:0]));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+let tapped = true, tapAt = [0,0];
+cv.addEventListener('pointerdown', e => {
+  tapped = true; tapAt = [e.clientX,e.clientY];
+  if (!mode || effect !== 'neon') return;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  const p = pointer(e); touches.set(e.pointerId,{ touch:true, px:p.x, py:p.y, pinch:0 });
+});
+cv.addEventListener('pointermove', e => {
+  if (Math.hypot(e.clientX-tapAt[0],e.clientY-tapAt[1]) > 10) tapped = false;
+  const t = touches.get(e.pointerId); if (t) { const p = pointer(e); t.px = p.x; t.py = p.y; }
+});
+for (const n of ['pointerup','pointercancel']) addEventListener(n, e => touches.delete(e.pointerId));
+$('clr').onclick = clearWins;
+
+/* ============ Manos (MediaPipe) ============ */
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+let landmarker = null, lastVideoT = -1;
+
+const SEG = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
+// Manos siempre; silueta del cuerpo solo cuando el efecto Elástico la pide
+async function makeDetector({ MP, MODEL, SEG, delegate }) {
+  const { FilesetResolver, HandLandmarker, ImageSegmenter } = await import(MP + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  const l = await HandLandmarker.createFromOptions(files, { baseOptions:{ modelAssetPath:MODEL, delegate },
+    runningMode:'VIDEO', numHands:2, minHandDetectionConfidence:.4, minHandPresenceConfidence:.4, minTrackingConfidence:.4 });
+  let seg = null, segState = 0, small = null;
+  return async (src, w, h, t, wantBody) => {
+    const r = l.detectForVideo(src, t), out = { landmarks:r.landmarks, handedness:r.handedness };
+    if (wantBody && !segState) {
+      segState = 1;
+      try { seg = await ImageSegmenter.createFromOptions(files, { baseOptions:{ modelAssetPath:SEG, delegate:'CPU' },
+        runningMode:'VIDEO', outputCategoryMask:false, outputConfidenceMasks:true }); }
+      catch (e) { out.segError = String(e); }
+    }
+    if (wantBody && seg) {
+      const k = 256/Math.max(w,h), sw = Math.round(w*k), sh = Math.round(h*k);
+      if (!small || small.width !== sw || small.height !== sh) {
+        small = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sw,sh) : Object.assign(document.createElement('canvas'),{width:sw,height:sh}); }
+      small.getContext('2d').drawImage(src,0,0,sw,sh);
+      const res = seg.segmentForVideo(small, t), m = res.confidenceMasks[res.confidenceMasks.length-1];
+      out.mask = { w:m.width, h:m.height, data:new Uint8Array(m.getAsUint8Array()) }; res.close();
+    }
+    return out;
+  };
+}
+// Corre en un hilo aparte para que la imagen no se trabe mientras busca las manos
+const WORKER = `let run; const make = ${makeDetector}; onmessage = async ({data:d}) => { try {
+  if (d.init) { run = await make({ ...d, delegate:'CPU' }); postMessage({ ready:true }); }
+  else { const r = await run(d.bmp, d.bmp.width, d.bmp.height, d.t, d.wantBody); d.bmp.close(); postMessage(r, r.mask ? [r.mask.data.buffer] : []); }
+} catch (e) { postMessage({ error:String(e) }); } };`;
+let busy = false, lastDetect = 0;
+function gotResult(d) {
+  if (d.segError) console.warn('Sin silueta del cuerpo:', d.segError);
+  if (effect === 'elastico') paintHands(d.landmarks);
+  if (effect !== 'colapso') useMask(d.mask);
+  hands = readHands(d);
+}
+function loadHands() {
+  return new Promise((ok, fail) => {
+    const w = new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})));
+    const slowT = setTimeout(() => { w.terminate(); fail(new Error('timeout')); }, 45000);
+    w.onerror = e => { w.terminate(); fail(new Error(e.message)); };
+    w.onmessage = ({data:d}) => {
+      if (d.ready) { clearTimeout(slowT); return ok(w); }
+      busy = false;
+      if (d.error) { console.error(d.error); if (!landmarker) { w.terminate(); fail(new Error(d.error)); } return; }
+      gotResult(d);
+    };
+    w.postMessage({ init:true, MP, MODEL, SEG });
+  });
+}
+const loadHandsMain = async () => ({ direct: await makeDetector({ MP, MODEL, SEG, delegate:'GPU' }) });
+async function detect(now) {
+  const wantBody = effect !== 'colapso';
+  if (landmarker.direct) {
+    if (now-lastDetect < 60) return; lastDetect = now; busy = true;
+    try { gotResult(await landmarker.direct(video, video.videoWidth, video.videoHeight, now, wantBody)); } catch (e) { console.error(e); }
+    busy = false; return;
+  }
+  busy = true;
+  try { const bmp = await createImageBitmap(video, vidAspect > 1 ? { resizeWidth:640, resizeHeight:Math.round(640/vidAspect) } : { resizeWidth:Math.round(640*vidAspect), resizeHeight:640 });
+    landmarker.postMessage({ bmp, t:now, wantBody }, [bmp]); } catch { busy = false; }
+}
+
+function toScreen(p) {           // de la imagen de cámara a la pantalla
+  let x = mirror ? 1-p.x : p.x, y = p.y;
+  if (aspect > vidAspect) y = (y-.5)*aspect/vidAspect+.5; else x = (x-.5)*vidAspect/aspect+.5;
+  return { x:x*aspect, y };
+}
+
+function readHands(res) {
+  const out = res.landmarks.map((lm,i) => {
+    const P = lm.map(toScreen), D = (a,b) => Math.hypot(P[a].x-P[b].x, P[a].y-P[b].y);
+    const ext = [[8,6],[12,10],[16,14],[20,18]].map(([t,p]) => D(t,0) > D(p,0)*1.12);
+    const size = Math.max(D(0,9), D(5,17)*1.3);
+    const open = ext.filter(Boolean).length >= 3;
+    let x, y;
+    if (open) { x=(P[5].x+P[17].x+P[9].x+P[12].x)/4; y=(P[5].y+P[17].y+P[9].y+P[12].y)/4; }
+    else { const dx=P[8].x-P[6].x, dy=P[8].y-P[6].y, l=Math.hypot(dx,dy)||1; x=P[8].x+dx/l*size*.45; y=P[8].y+dy/l*size*.45; }
+    // Comprobado con esta versión del modelo: con la imagen original (sin espejo) la etiqueta es la mano real
+    let side = (res.handedness[i][0].categoryName === 'Left') ? 'L' : 'R';
+    if (swapped) side = side==='L' ? 'R' : 'L';
+    return { side, x, y, size, px:(P[4].x+P[8].x)/2, py:(P[4].y+P[8].y)/2, pinch:D(4,8)/size, up: ext[0] && P[8].y < P[5].y, fist: !ext.some(Boolean) };
+  });
+  // Si el modelo confunde las dos, decide la posición en pantalla
+  if (out.length === 2 && out[0].side === out[1].side) {
+    out.sort((a,b) => a.x-b.x); const f = swapped === mirror; out[0].side = f ? 'R':'L'; out[1].side = f ? 'L':'R';
+  }
+  return out;
+}
+
+/* ============ Demo sin cámara ============ */
+const demo = { L:{side:'L',x:.5,y:.5,size:.2,up:false,fist:false}, R:{side:'R',x:1.2,y:.5,size:.2,up:false,fist:false}, drag:null, join:false };
+// Figura inventada para la demo. Con solid=true dibuja solo su silueta
+function demoPerson(g, solid) {
+  const f = c => { g.fillStyle = solid ? '#fff' : c; }, shape = (c,fn) => { f(c); g.beginPath(); fn(); g.fill(); };
+  shape('#2f6b66', () => { g.moveTo(380,720); g.bezierCurveTo(390,520,450,470,560,445); g.lineTo(720,445); g.bezierCurveTo(830,470,890,520,900,720); });
+  shape('#b9785a', () => g.roundRect(592,370,96,110,40));
+  shape('#cf8d6b', () => g.ellipse(640,275,98,124,0,0,7));
+  shape('#3a2530', () => { g.moveTo(530,300); g.bezierCurveTo(505,120,600,105,660,118); g.bezierCurveTo(770,120,775,220,750,305); g.bezierCurveTo(735,235,700,205,640,212); g.bezierCurveTo(585,205,548,235,530,300); });
+  if (solid) return;
+  shape('#e7b64a', () => { g.moveTo(560,445); g.quadraticCurveTo(640,520,720,445); g.lineTo(748,460); g.quadraticCurveTo(640,570,532,460); });
+  for (const x of [602,678]) { shape('#fff', () => g.ellipse(x,280,17,12,0,0,7)); shape('#2b1c22', () => g.arc(x,281,8,0,7));
+    shape('#3a2530', () => g.roundRect(x-20,252,40,8,4)); }
+  shape('#a9654a', () => g.ellipse(640,315,11,8,0,0,7));
+  g.strokeStyle = '#7d3535'; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.arc(640,322,36,.5,2.64); g.stroke();
+}
+function demoCanvas(w, h, paint) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently:true });
+  g.translate(w,0); g.scale(-w/1280,h/720); paint(g); return c;
+}
+function demoScene() {
+  return demoCanvas(1280, 720, g => {
+    const bg = g.createLinearGradient(0,0,0,720); bg.addColorStop(0,'#51606c'); bg.addColorStop(1,'#93816f'); g.fillStyle=bg; g.fillRect(0,0,1280,720);
+    g.strokeStyle='#ffffff30'; g.lineWidth=2;
+    for (let x=0;x<=1280;x+=64) { g.beginPath(); g.moveTo(x,0); g.lineTo(x,720); g.stroke(); }
+    for (let y=8;y<=720;y+=64) { g.beginPath(); g.moveTo(0,y); g.lineTo(1280,y); g.stroke(); }
+    [['#d9a441',90,90,170,220],['#c96f4a',300,180,110,140],['#dcd3bf',900,80,130,170],['#54788f',1060,190,150,200],['#6fa287',110,430,130,170]].forEach(([c,...q]) => { g.fillStyle=c; g.fillRect(...q); });
+    demoPerson(g, false);
+  });
+}
+function demoMask() {
+  const c = demoCanvas(256, 144, g => { g.fillStyle='#000'; g.fillRect(0,0,1280,720); demoPerson(g, true); });
+  const px = c.getContext('2d').getImageData(0,0,256,144).data; return { w:256, h:144, data:Uint8Array.from({length:256*144}, (_,i) => px[i*4]) };
+}
+const demoFuse = () => { demo.L.up = demo.R.up = true; demo.join = true; };
+const demoOff = () => { demo.L.up = demo.R.up = demo.join = false; if (state==='purple') { state='idle'; cool=1; shock(pur,-1.3); } };
+const demoPinch = { side:'L', x:0, y:0, px:0, py:0, size:.17, pinch:1, up:false, fist:false };
+function demoStep(dt) {
+  if (effect === 'elastico') { hands = [demoPinch]; return; }
+  if (demo.join) {
+    const mx=(demo.L.x+demo.R.x)/2, my=(demo.L.y+demo.R.y)/2, k=ease(4,dt);
+    demo.L.x=mix(demo.L.x,mx-.09,k); demo.R.x=mix(demo.R.x,mx+.09,k); demo.L.y=mix(demo.L.y,my,k); demo.R.y=mix(demo.R.y,my,k);
+    if (state==='purple') demo.join=false;
+  }
+  hands = [demo.L,demo.R].filter(h => h.up);
+}
+function pointer(e) { return { x:e.clientX/innerHeight, y:e.clientY/innerHeight }; }
+cv.addEventListener('pointerdown', e => {
+  if (mode!=='demo' || effect==='neon') return; const p = pointer(e); cv.setPointerCapture(e.pointerId);
+  if (effect === 'elastico') { Object.assign(demoPinch,{ px:p.x, py:p.y, pinch:0 }); return; }
+  const d = h => h.up ? Math.hypot(h.x-p.x,h.y-p.y) : 9;
+  demo.drag = state==='purple' ? 'both' : Math.min(d(demo.L),d(demo.R))>5 ? null : d(demo.L)<d(demo.R) ? 'L':'R'; demo.last = p;
+});
+cv.addEventListener('pointermove', e => {
+  if (mode==='demo' && effect==='elastico') { const p = pointer(e); demoPinch.px = p.x; demoPinch.py = p.y; return; }
+  if (mode!=='demo' || !demo.drag) return; const p = pointer(e), dx=p.x-demo.last.x, dy=p.y-demo.last.y; demo.last=p;
+  for (const s of demo.drag==='both' ? ['L','R'] : [demo.drag]) { demo[s].x+=dx; demo[s].y+=dy; }
+});
+for (const n of ['pointerup','pointercancel']) addEventListener(n, () => { demo.drag=null; demoPinch.pinch=1; });
+
+/* ============ Interfaz ============ */
+function hint() {
+  let t;
+  if (effect==='neon') {
+    if (wins.some(w => w.a || w.b || w.move)) t = mode==='demo' ? 'Suelta para dejarlo fijo.' : 'Abre los dedos para dejarlo fijo.';
+    else if (mode==='demo') t = wins.length ? 'Arrastra un cuadro para moverlo.' : 'Arrastra para abrir un cuadro.';
+    else if (wins.length) t = 'Pellizca un cuadro para moverlo.';
+    else t = hands.length ? 'Pellizca y mueve la mano.' : 'Muestra las manos a la cámara.';
+  }
+  else if (effect==='elastico') {
+    if (grabs.some(g => g.held)) t = mode==='demo' ? 'Suelta para que regrese.' : 'Abre los dedos para soltar.';
+    else if (mode==='demo') t = 'Mantén presionado y arrastra para estirar.';
+    else if (!hands.length) t = 'Muestra una mano a la cámara.';
+    else t = missed > 0 ? 'Pellizca más cerca de tu cuerpo.' : 'Junta pulgar e índice sobre tu cuerpo y jala.';
+  }
+  else if (state==='purple') t = mode==='demo' ? 'Arrastra para moverlo.' : 'Muévelo con tus manos. Cierra el puño para apagarlo.';
+  else if (state==='merging') t = 'Mantén las esferas juntas…';
+  else if (red.on && blue.on) t = 'Junta las dos esferas.';
+  else if (mode==='demo') t = 'Enciende las esferas y arrástralas con el mouse.';
+  else if (red.on || blue.on) t = 'Ahora levanta la otra mano.';
+  else t = hands.length ? 'Levanta el índice.' : 'Muestra las manos a la cámara.';
+  if ($('hint').textContent !== t) $('hint').textContent = t;
+}
+let last = 0;
+function frame(now) {
+  const dt = clamp((now-last)/1000,.001,.05); last = now;
+  let fresh = false;
+  if (mode==='cam' && video.readyState>=2 && video.currentTime!==lastVideoT) {
+    lastVideoT = video.currentTime; vidAspect = video.videoWidth/video.videoHeight; upload(video); fresh = true;
+    if (landmarker && !busy) detect(now);
+  }
+  if (mode==='demo') demoStep(dt);
+  slow = mix(slow, dt, .04);
+  if (slow > .042 && quality > .55 && !recorder) { quality = Math.max(.55, quality-.15); slow = .016; }
+  if (effect==='elastico') { stepElastic(dt); drawElastic(fresh || mode==='demo'); } else if (effect==='neon') { stepNeon(dt); drawNeon(); } else { step(dt); draw(dt); }
+  if (!$('hud').hidden) hint();
+  requestAnimationFrame(frame);
+}
+const EFFECTS = { colapso:['Colapso','eG','helpG'], elastico:['Elástico','eE','helpE'], neon:['Neón','eN','helpN'] };
+const nextEffect = () => { const k = Object.keys(EFFECTS); return k[(k.indexOf(effect)+1)%k.length]; };
+function setEffect(e) {
+  effect = e; $('title').textContent = EFFECTS[e][0];
+  for (const [k,[,btn,help]] of Object.entries(EFFECTS)) { $(btn).ariaPressed = String(k===e); $(help).hidden = k!==e; }
+  showButtons();
+  if (e === 'elastico') initElastic(); if (e === 'neon') initNeon();
+  resetElastic(); resetNeon(); if (mode==='demo') useMask(demoMask());
+  state = 'idle'; merge = 0; for (const o of [red,blue,pur]) { o.on = false; o.held = 0; o.I = 0; }
+  hands = []; demo.L.up = demo.R.up = demo.join = false;
+}
+function showButtons() {
+  const g = effect === 'colapso'; $('fx').textContent = 'Usar ' + EFFECTS[nextEffect()][0];
+  $('demoBtns').hidden = mode !== 'demo' || !g; $('swap').hidden = mode === 'demo' || !g; $('clr').hidden = effect !== 'neon';
+}
+for (const [k,[,btn]] of Object.entries(EFFECTS)) $(btn).onclick = () => setEffect(k);
+$('fx').onclick = () => setEffect(nextEffect());
+function begin(m) {
+  mode = m; $('start').hidden = true; $('hud').hidden = false;
+  showButtons();
+  $('flip').hidden = m==='demo' || !touch; $('full').hidden = !document.documentElement.requestFullscreen;
+  if (m==='cam') awake();
+  if (touch) for (const [id,t] of [['swap','Manos'],['flip','Cámara'],['full','Completa'],['clr','Borrar']]) { $(id).ariaLabel = $(id).textContent; $(id).textContent = t; }
+  last = performance.now(); requestAnimationFrame(frame);
+}
+async function openCam() {
+  if (!navigator.mediaDevices) throw Object.assign(new Error('https'), { name:'Insecure' });
+  video.srcObject?.getTracks().forEach(t => t.stop());
+  const stream = await navigator.mediaDevices.getUserMedia({ audio:false,
+    video:{ width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30}, facingMode:facing } });
+  video.srcObject = stream; await video.play();
+  const f = stream.getVideoTracks()[0].getSettings().facingMode;
+  mirror = (f || facing) !== 'environment'; hands = []; lastVideoT = -1; resetElastic();
+  return stream;
+}
+let lock; const awake = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || mode !== 'cam') return;
+  awake();
+  try { video.srcObject?.getVideoTracks()[0]?.readyState === 'live' ? await video.play() : await openCam(); } catch (e) { console.error(e); }
+});
+$('flip').onclick = async () => {
+  const b = $('flip'), old = facing; b.disabled = true; facing = facing === 'user' ? 'environment' : 'user';
+  try { await openCam(); } catch { facing = old; await openCam().catch(console.error); }
+  b.disabled = false;
+};
+$('bCam').onclick = async () => {
+  const b = $('bCam'), err = $('err'); b.disabled = true; err.textContent = '';
+  let stream;
+  try {
+    b.textContent = 'Abriendo cámara…';
+    stream = await openCam();
+    b.textContent = 'Cargando detector de manos…';
+    landmarker = await loadHands().catch(e => { console.warn(e); return loadHandsMain(); }); begin('cam');
+  } catch (e) {
+    console.error(e); stream?.getTracks().forEach(t => t.stop());
+    err.textContent = !stream
+      ? (e.name==='Insecure' ? 'La cámara solo funciona si abres esta página con un enlace https.' : e.name==='NotAllowedError' ? 'El navegador bloqueó la cámara. Permítela en los ajustes del sitio, junto a la dirección, y vuelve a intentar.'
+        : e.name==='NotReadableError' ? 'Otra aplicación está usando la cámara. Ciérrala y vuelve a intentar.'
+        : 'No se encontró ninguna cámara disponible.')
+      : 'No se pudo cargar el detector de manos. Revisa tu conexión a internet y vuelve a intentar.';
+  } finally { b.disabled = false; b.textContent = 'Activar cámara'; }
+};
+$('bDemo').onclick = () => {
+  const a = innerWidth/innerHeight; demo.L.x=a*.3; demo.R.x=a*.7;
+  vidAspect = 1280/720; upload(demoScene()); useMask(demoMask()); begin('demo');
+};
+const tgl = s => { if (state!=='purple') demo[s].up = !demo[s].up; };
+$('d1').onclick = () => tgl('L'); $('d2').onclick = () => tgl('R'); $('d3').onclick = demoFuse; $('d4').onclick = demoOff;
+$('swap').onclick = () => { swapped = !swapped; localStorage.setItem('swap', swapped?'1':'0'); };
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+const toggleHud = () => { if (mode) $('hud').hidden = !$('hud').hidden; };
+$('hide').onclick = toggleHud;
+cv.addEventListener('click', () => { if ($('hud').hidden && tapped) toggleHud(); });   // tocar la pantalla los devuelve
+addEventListener('keydown', e => {
+  if (e.key==='o' || e.key==='O') toggleHud();
+  if (mode==='demo' && effect==='colapso') ({ '1':()=>tgl('L'), '2':()=>tgl('R'), '3':demoFuse, '4':demoOff })[e.key]?.();
+});
+
+let recorder = null, clip = null;
+function download() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(clip); a.download = clip.name;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$('save').onclick = async () => {    // en el teléfono abre el menú de compartir: Fotos, WhatsApp, etc.
+  try { if (navigator.canShare?.({ files:[clip] })) await navigator.share({ files:[clip] }); else download(); $('saveRow').hidden = true; }
+  catch (e) { if (e.name !== 'AbortError') { download(); $('saveRow').hidden = true; } }
+};
+$('drop').onclick = () => { clip = null; $('saveRow').hidden = true; };
+$('rec').onclick = () => {
+  if (recorder) { recorder.stop(); return; }
+  const type = ['video/mp4;codecs=avc1.640028','video/mp4','video/webm;codecs=vp9','video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const chunks = [], r = new MediaRecorder(cv.captureStream(30), { mimeType:type, videoBitsPerSecond:12e6 });
+  r.ondataavailable = e => e.data.size && chunks.push(e.data);
+  r.onstop = () => {
+    recorder = null; $('rec').textContent='Grabar'; $('rec').classList.remove('on');
+    const t = type.split(';')[0]; clip = new File(chunks, 'colapso.' + (t.includes('mp4')?'mp4':'webm'), { type:t });
+    if (touch) { $('hud').hidden = false; $('saveRow').hidden = false; } else download();
+  };
+  recorder = r; r.start(); $('rec').textContent='Detener y guardar'; $('rec').classList.add('on');
+};
+</script>
+</body>
+</html>
